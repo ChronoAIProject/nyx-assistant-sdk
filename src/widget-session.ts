@@ -12,10 +12,23 @@ type State = z.infer<typeof stateSchema>;
 export class WidgetSession {
   readonly #key: string;
   state: State;
+  // Keep keystrokes independent of transcript size and the last response checkpoint.
+  readonly #viewKey: string;
+  view?: { open: boolean; draft: string };
   constructor(scope: string, grantKey: string, credentialId: string) {
     this.#key = "nyx-assistant:chat:" + JSON.stringify([grantKey, credentialId, scope]);
+    this.#viewKey = this.#key + ":view";
+    try {
+      const rawView = sessionStorage.getItem(this.#viewKey);
+      if (rawView) this.view = z.object({ open: z.boolean(), draft: z.string() }).parse(JSON.parse(rawView));
+    } catch { /* A damaged presentation record does not invalidate a verified conversation. */ }
     const raw = sessionStorage.getItem(this.#key);
     this.state = raw ? stateSchema.parse(JSON.parse(raw)) : { messages: [] };
+  }
+  saveView(open: boolean, draft: string) {
+    this.view = { open, draft };
+    try { sessionStorage.setItem(this.#viewKey, JSON.stringify(this.view)); }
+    catch { /* The composer remains usable if this tab runs out of storage. */ }
   }
   save(state: State) {
     sessionStorage.setItem(this.#key, JSON.stringify(state));

@@ -33,7 +33,7 @@ function storage(): Storage {
 }
 const current = {
   credential_id: "child", api_key: {
-    id: "test-key", owner_id: "person", scopes: "read proxy", allow_all_services: false,
+    id: "test-key", owner_id: "person", owner_type: "personal", scopes: "read proxy", allow_all_services: false,
     allow_auto_connected_services: false, allow_all_nodes: false, allowed_node_ids: [],
     allowed_service_ids: ["chat"], effective_services: [
       { id: "chat", is_active: true, slug: "chat", catalog_service_slug: "llm-nyx" },
@@ -55,7 +55,7 @@ test("a restored child is checked against live NyxID permissions before use", as
   const grant = await flow.restore(new AbortController().signal);
   assert.equal(grant?.ownerId, "person");
   assert.deepEqual(grant?.access, {
-    services: ["llm-nyx"], managementUrl: "https://id.example/keys/api-key/test-key",
+    ownerId: "person", ownerType: "personal", services: ["llm-nyx"], managementUrl: "https://id.example/keys/api-key/test-key",
   });
   const encrypted = local.getItem(flow.credentialStorageKey)!;
   assert.match(encrypted, /^nyx-sealed:v1:/);
