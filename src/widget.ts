@@ -21,6 +21,7 @@ export class NyxAssistantElement extends HTMLElement {
   #authorization?: BrowserAuthorization;
   #busy = false;
   #session?: WidgetSession;
+  #requestedOpen?: boolean;
   #connection?: NyxIDConnection;
   #recovery?: AbortController;
   context: () => Json = () => ({
@@ -138,6 +139,7 @@ export class NyxAssistantElement extends HTMLElement {
       if (!(button instanceof HTMLButtonElement) || !this.#host || this.#busy) return;
       const input = this.#el<HTMLTextAreaElement>("textarea");
       input.value = button.dataset.prompt || button.textContent.trim();
+      this.#saveView();
       this.#controls();
       input.focus();
     });
@@ -161,9 +163,10 @@ export class NyxAssistantElement extends HTMLElement {
           !window.confirm(this.#text("confirmReset"))) return;
       const session = this.#session;
       session.save({ messages: [] });
+      session.saveView(!this.#el(".panel").hidden, "");
       this.#bind(this.#connection, this.#grant, session);
     };
-    this.#el("textarea").oninput = () => this.#controls();
+    this.#el("textarea").oninput = () => { this.#saveView(); this.#controls(); };
     this.#el("textarea").onkeydown = (e) => {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
@@ -259,6 +262,14 @@ export class NyxAssistantElement extends HTMLElement {
     else void this.#release();
     this.#connection = connection;
     this.#session = session;
+    if (session) {
+      const embedded = this.getAttribute("layout") === "embedded";
+      const open = this.#requestedOpen ?? session.view?.open ?? false;
+      this.#el<HTMLTextAreaElement>("textarea").value = session.view?.draft ?? "";
+      if (!embedded) this.#setOpen(open);
+      if (this.#requestedOpen !== undefined) this.#saveView();
+    }
+    this.#requestedOpen = undefined;
     const host = new AssistantHost(createNyxChatService(connection, {
       service: nyxChatConnection(grant?.identity), instructions: () => this.#instructions("text"),
       checkpoint: (requestId, response) => {
@@ -362,7 +373,7 @@ export class NyxAssistantElement extends HTMLElement {
         if (session.state.pending.id) void this.#recover();
         else this.#showStatus("missingResponse");
       }
-      if (!this.#el(".panel").hidden) this.#el(this.#el("textarea").hidden ? ".voice-toggle" : "textarea").focus();
+      if (!login.restoreOnly && !this.#el(".panel").hidden) this.#el(this.#el("textarea").hidden ? ".voice-toggle" : "textarea").focus();
     } catch (error) {
       if (!signal.aborted)
         this.#showError(error, "connectFailed");
@@ -428,11 +439,19 @@ export class NyxAssistantElement extends HTMLElement {
     this.#el(".resume").hidden = this.#busy || !(this.#host?.pendingRequestId || this.#session?.state.pending?.id);
     this.#el(".reset").hidden = this.#busy || !this.#session?.state.messages.length;
   }
-  #open(open: boolean) {
+  #saveView() {
+    this.#session?.saveView(!this.#el(".panel").hidden, this.#el<HTMLTextAreaElement>("textarea").value);
+  }
+  #setOpen(open: boolean) {
     this.#el(".panel").hidden = !open;
     const launch = this.#el(".launch");
     launch.hidden = open && this.getAttribute("layout") !== "anchored";
     launch.setAttribute("aria-expanded", String(open));
+  }
+  #open(open: boolean) {
+    this.#setOpen(open);
+    if (this.#session) this.#saveView();
+    else this.#requestedOpen = open;
     let focus = ".connect";
     if (this.#host) focus = this.#el("textarea").hidden ? ".voice-toggle" : "textarea";
     else if (this.#login || this.#revoking) focus = ".close";
@@ -501,7 +520,7 @@ export class NyxAssistantElement extends HTMLElement {
         return;
       }
       this.#message(text, true);
-      input.value = "";
+      if (supplied === undefined) { input.value = ""; this.#saveView(); }
     }
     this.#busy = true;
     this.#controls();

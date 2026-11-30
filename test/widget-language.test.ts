@@ -237,3 +237,59 @@ test("a catalog-only voice grant can refresh the same key and select a newly pub
   assert.equal(setup.hidden, true);
   assert.equal(setup.hasAttribute("href"), false);
 });
+
+test("refresh restores only a verified scoped draft and panel, keeping voice idle", async t => {
+  const { BrowserAuthorization } = await import("../src/widget-auth.ts");
+  const { NyxIDConnection } = await import("../src/connection.ts");
+  const { TemporaryCall } = await import("../src/temporary-call.ts");
+  const voiceStart = t.mock.method(TemporaryCall.prototype, "start", async () => {});
+  Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
+  t.after(() => { dom.window.sessionStorage.clear(); Reflect.deleteProperty(globalThis, "sessionStorage"); });
+  const connection = NyxIDConnection.fromAgentKey("https://relay.test", "scoped-child");
+  let child = "original";
+  let gate = Promise.resolve();
+  t.mock.method(BrowserAuthorization.prototype, "restore", async () => {
+    await gate;
+    return { connection, revoke: async () => {}, credentialId: child, access: { services: ["llm-nyx"], managementUrl: "https://id.test/keys" } };
+  });
+  const mount = (scope: string) => {
+    const widget = new NyxAssistantElement();
+    widget.dataset.session = scope;
+    const ready = new Promise<void>(resolve => widget.addEventListener("nyx-ready", () => resolve(), { once: true }));
+    document.body.append(widget);
+    const view = widget.shadowRoot!;
+    return { widget, ready, view, input: view.querySelector("textarea")!, panel: view.querySelector<HTMLElement>(".panel")! };
+  };
+  const first = mount("workspace");
+  await first.ready;
+  first.view.querySelector<HTMLButtonElement>(".launch")!.click();
+  first.input.value = "my unsent text";
+  first.input.dispatchEvent(new Event("input"));
+  first.widget.remove();
+
+  const verify = Promise.withResolvers<void>();
+  gate = verify.promise;
+  const restored = mount("workspace");
+  assert.equal(restored.input.value, "");
+  assert.equal(restored.panel.hidden, true);
+  verify.resolve();
+  await restored.ready;
+  assert.equal(restored.input.value, "my unsent text");
+  assert.equal(restored.panel.hidden, false);
+  assert.equal(restored.view.querySelector(".launch")!.getAttribute("aria-expanded"), "true");
+  assert.equal(restored.view.querySelector<HTMLElement>(".voice")!.hidden, true);
+  assert.equal(voiceStart.mock.callCount(), 0);
+  restored.view.querySelector<HTMLButtonElement>(".close")!.click();
+  restored.widget.remove();
+
+  for (const [scope, credentialId, expected] of [
+    ["workspace", "original", "my unsent text"], ["other", "original", ""], ["workspace", "different", ""],
+  ]) {
+    child = credentialId!;
+    const next = mount(scope!);
+    await next.ready;
+    assert.equal(next.input.value, expected);
+    assert.equal(next.panel.hidden, true);
+    next.widget.remove();
+  }
+});

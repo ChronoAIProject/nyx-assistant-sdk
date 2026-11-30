@@ -315,6 +315,7 @@ export class BrowserAuthorization {
     const revoke = () => this.#withGrantLock(undefined, revokeChild);
     const services = new Set(identity.services.map(row => row.catalogSlug ?? row.slug));
     const access = Object.freeze({
+      ownerId: identity.ownerId, ownerType: identity.ownerType,
       services: Object.freeze([...services].sort()),
       managementUrl: new URL("/keys/api-key/" + encodeURIComponent(key.id), this.#origin).href,
     });
