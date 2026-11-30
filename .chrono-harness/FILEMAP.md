@@ -55,7 +55,7 @@
 | `infra/chrono-cd/deploy.test.mjs` | 部署入口、模拟 fetch 和计时 | Node 验证环境隔离、条件写入与实际镜像核对 | 未知 |
 | `infra/chrono-cd/key-scope.mjs` | 部署目标、线上规格、已登记的 NyxID 操作 | 运维者为自动部署生成限定应用和请求体的操作范围 | 一次本地 JSON 转换 |
 
-| `src/widget-session.ts` | 空间编号、已核验子凭据编号与请求进度 | 嵌入挂件按标签恢复已确认结果 | 最多 30 条消息 |
+| `src/widget-session.ts` | 空间编号、已核验子凭据编号与请求进度 | 挂件按标签恢复已确认结果、悬浮面板和未发出的草稿 | 最多 30 条消息，另存一份草稿 |
 | `src/widget-script.ts` | 挂件类与静态脚本参数 | 单文件脚本注册并自动挂载；模块使用方自行注册 | 一次页面挂载 |
 
 | `src/i18n.ts` | messages.ts、语言偏好与带参数的消息编号 | SDK 宿主、连接、挂件、Markdown、授权和聊天适配器按当前语言读取控件与诊断 | 随挂件打包 |

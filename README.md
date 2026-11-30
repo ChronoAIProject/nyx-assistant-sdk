@@ -11,7 +11,7 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 在 HTML 加入一行脚本，页面会出现「Nyx 助手」按钮。脚本也随 npm 包提供，可复制 `browser/nyx-widget.js` 到自己的静态站点。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.2.4/browser/nyx-widget.js" data-proxy="/"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.2.5/browser/nyx-widget.js" data-proxy="/"></script>
 ```
 
 `data-proxy="/"` 使用本站已有授权的 NyxID 服务代理，网页示例包含一个只监听本机的实现。完全静态的站点可将该属性替换为 `data-nyxid="https://你的-NyxID-地址"`，用户点「连接 NyxID」后，在 NyxID 核对授权码并批准已有 Key。登录页与 API 分属不同站点时，设置 `data-verification-origin` 为登录页的源。独立转发服务部署于 chrono-cd，使用 `data-nyxid` 指向服务地址，并设置 `data-verification-origin="https://nyxid.ai"`。任意来源的页面均可接入转发服务。网页挂件和 `BrowserAuthorization` 默认记住本次登录。同一浏览器再次打开页面或刷新时，挂件会自动核验并恢复。显式设置 `data-storage="memory"`（自建 UI 传 `credentialStorage: null`）可仅在当前页面使用授权。默认模式在缺少 Web Locks、Web Crypto 或无法访问本地存储时使用内存。同源标签页按站点配置依次连接并复用已保存的授权。挂件通过 Web Crypto 的 AES-GCM 加密子凭据，密文保存在站点 localStorage，不可导出的密钥存于该源的 IndexedDB。浏览器恢复时先迁移 alpha.4 的明文记录，再向 NyxID 核验。能在同源运行的脚本仍然可以使用已授权的凭据。断开授权会撤销当前子凭据并通知同源标签页。
@@ -96,7 +96,7 @@ await peer.setRemoteDescription({ type: "answer", sdp: call.sdp_answer });
 
 应用已有聊天面板时，从 `@chronoai/nyx-assistant-sdk/widget` 导入 `NyxAssistantElement`，使用 `customElements.define("nyx-assistant", NyxAssistantElement)` 注册一次。创建元素后先设置 `layout="embedded"`、连接参数、`context` 回调及可选的 `instructions`，再挂载。模块导入不会在页面上添加悬浮入口。宿主用 `nyx-ready` 注册页面工具；`nyx-state` 可读取元素的 `busy` 和 `host`，`nyx-answer` 提供本轮已确认的答复。宿主按钮调用元素的 `connect()` 即可打开连接流程。监听 `nyx-state` 并读取 `element.access` 可同步服务列表和管理链接，断开后该属性为 `undefined`。通过 `sendMessage(text)` 可以提交用户明确选择的操作。
 
-有网站登录的宿主可通过 `data-owner-id` 核验当前个人账号，`data-catalog-services` 指定须与 NyxID 目录身份匹配的服务。按账号或工作区切换时重新创建元素。设置 `data-session` 为当前工作区编号后，已验证的同一浏览器子凭据可在当前标签页恢复最近 30 条聊天记录。发生刷新时，已取得响应编号的请求从原响应读取；旧窗口未确认的页面操作提示用户核对。宿主可监听 `nyx-recovery` 打开已有聊天面板。
+有网站登录的宿主可通过 `data-owner-id` 核验当前个人账号，`data-catalog-services` 指定须与 NyxID 目录身份匹配的服务。按账号或工作区切换时重新创建元素。设置 `data-session` 为当前工作区编号后，已验证的同一浏览器子凭据可在当前标签页恢复最近 30 条聊天记录。发生刷新时，已取得响应编号的请求从原响应读取；旧窗口未确认的页面操作提示用户核对。同一授权、同一标签页和工作区也会恢复悬浮面板的开关和未发送的草稿。刷新后要再次点击语音按钮才能通话。宿主可监听 `nyx-recovery` 打开已有聊天面板。宿主从 `element.access.ownerType` 和 `element.access.ownerId` 读取 NyxID 核验的所有者信息；需要个人身份的页面工具应在执行时核对类型为 `personal`、ID 与当前网站账号相同，并核对宿主绑定仍然有效。`ownerType` 可能缺省。
 
 在主视图中放置 `<nyx-assistant>` 元素，可指定挂件位置。将连接配置写在该元素上，用页面 CSS 设置其定位。挂件依次匹配元素的 `lang`、页面 `<html lang>` 和浏览器首选语言。支持 `zh-CN`、`en-GB` 等地区标签，找不到匹配时使用简体中文。自动挂载时也可在 `<script>` 上指定 `lang`。运行时修改元素或页面的 `lang` 会更新控件、无障碍标签和当前状态，并保留会话与输入草稿。
 
@@ -153,7 +153,7 @@ npm pack
 接入方也可以安装已经发布的固定版本。
 
 ```sh
-npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.2.4/chronoai-nyx-assistant-sdk-0.2.4.tgz
+npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.2.5/chronoai-nyx-assistant-sdk-0.2.5.tgz
 ```
 
 运行端需要 Fetch、Web Streams、Web Crypto 和 AbortSignal.any。应用可以使用自己的聊天界面。
