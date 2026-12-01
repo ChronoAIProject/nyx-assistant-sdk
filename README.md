@@ -11,7 +11,7 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 在 HTML 加入一行脚本，页面会出现「Nyx 助手」按钮。脚本也随 npm 包提供，可复制 `browser/nyx-widget.js` 到自己的静态站点。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.2.7/browser/nyx-widget.js" data-proxy="/"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.2.8/browser/nyx-widget.js" data-proxy="/"></script>
 ```
 
 `data-proxy="/"` 使用本站已有授权的 NyxID 服务代理，网页示例包含一个只监听本机的实现。完全静态的站点可将该属性替换为 `data-nyxid="https://你的-NyxID-地址"`，用户点「连接 NyxID」后，在 NyxID 核对授权码并批准已有 Key。登录页与 API 分属不同站点时，设置 `data-verification-origin` 为登录页的源。独立转发服务部署于 chrono-cd，使用 `data-nyxid` 指向服务地址，并设置 `data-verification-origin="https://nyxid.ai"`。任意来源的页面均可接入转发服务。网页挂件和 `BrowserAuthorization` 默认记住本次登录。同一浏览器再次打开页面或刷新时，挂件会自动核验并恢复。显式设置 `data-storage="memory"`（自建 UI 传 `credentialStorage: null`）可仅在当前页面使用授权。默认模式在缺少 Web Locks、Web Crypto 或无法访问本地存储时使用内存。同源标签页按站点配置依次连接并复用已保存的授权。挂件通过 Web Crypto 的 AES-GCM 加密子凭据，密文保存在站点 localStorage，不可导出的密钥存于该源的 IndexedDB。浏览器恢复时先迁移 alpha.4 的明文记录，再向 NyxID 核验。能在同源运行的脚本仍然可以使用已授权的凭据。断开授权会撤销当前子凭据并通知同源标签页。
@@ -20,9 +20,9 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 
 ### 挂件语音通话
 
-连接后，空输入框右侧是「语音通话」。点一下并允许麦克风即可开始与临时语音助手通话。SDK 通过用户授权的 OpenAI API 连接建立 WebRTC 会话，支持双向音频、字幕、静音和挂断。每次拨号建立新的语音会话，文字聊天继续使用自己的 `llm-nyx` 会话。连接多把 OpenAI Key 时可在通话设置里选择连接。
+授权的 Key 包含可用的 OpenAI 连接时，空输入框右侧会显示「语音通话」。点一下并允许麦克风即可开始与临时语音助手通话。SDK 通过用户授权的 OpenAI API 连接建立 WebRTC 会话，支持双向音频、字幕、静音和挂断。每次拨号建立新的语音会话，文字聊天继续使用自己的 `llm-nyx` 会话。连接多把 OpenAI Key 时可在通话设置里选择连接。
 
-语音默认开启。连接后，访客可用「启用语音通话」开关控制通话入口，浏览器会记住本站的选择。手动勾选时，挂件立即向浏览器请求默认麦克风，授权后释放音轨，点击「语音通话」才拨号。刷新页面仅恢复偏好。关闭开关会挂断当前通话。拨号时使用浏览器默认麦克风；找不到麦克风时，支持文字的挂件会回到输入框，接入麦克风后可再次拨打。首次授权请求文字所需的 `llm-nyx,chrono-llm-public`，并为临时通话加入 `llm-openai`。开发者可以设置 `data-voice="false"` 或 `element.voiceEnabled = false` 关闭语音。纯临时语音可以设置 `data-services="llm-openai"`。显式指定 `data-services="nyxbot-voice"` 或通过 `@key` 授权具体的 Bot Voice 连接时，挂件沿用该持久 Bot 的通话设置。
+默认登录只预选文字服务 `llm-nyx,chrono-llm-public`。想使用临时语音时，在 NyxID 授权页的服务列表中加选 OpenAI（`llm-openai`）。只批准文字服务，或者 OpenAI 连接停用、缺少凭据时，挂件仍可文字聊天，麦克风保持空闲。语音可用时，访客可用「启用语音通话」开关控制通话入口，浏览器会记住本站的选择。手动勾选时，挂件立即向浏览器请求默认麦克风，授权后释放音轨，点击「语音通话」才拨号。刷新页面仅恢复偏好。关闭开关会挂断当前通话。拨号时使用浏览器默认麦克风；找不到麦克风时，支持文字的挂件会回到输入框，接入麦克风后可再次拨打。开发者可以设置 `data-voice="false"` 或 `element.voiceEnabled = false` 关闭语音。纯临时语音可以设置 `data-services="llm-openai"`。显式指定 `data-services="nyxbot-voice"` 或通过 `@key` 授权具体的 Bot Voice 连接时，挂件沿用该持久 Bot 的通话设置。
 
 使用默认配置时，旧 Key 如果还包含一项通用的 `nyxbot-voice` 目录连接，也可以直接使用已授权的 OpenAI 连接通话。启用了逐次操作审批的账号，拨号时还需在 NyxID 确认本次 OpenAI 通话请求。
 
@@ -153,7 +153,7 @@ npm pack
 接入方也可以安装已经发布的固定版本。
 
 ```sh
-npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.2.7/chronoai-nyx-assistant-sdk-0.2.7.tgz
+npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.2.8/chronoai-nyx-assistant-sdk-0.2.8.tgz
 ```
 
 运行端需要 Fetch、Web Streams、Web Crypto 和 AbortSignal.any。应用可以使用自己的聊天界面。

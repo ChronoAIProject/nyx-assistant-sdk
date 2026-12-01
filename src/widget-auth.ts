@@ -30,6 +30,8 @@ export interface BrowserAuthorizationOptions {
   verificationOrigin?: string;
   /** Explicit service slugs for a restricted grant, or the grants on the key approved at NyxID. */
   services: readonly string[] | "@key";
+  /** Accept OpenAI for voice when the user adds it to the required services in NyxID. */
+  optionalOpenAI?: boolean;
   /** Allow the single generic Bot Voice catalog connection on older default widget keys. */
   acceptLegacyVoiceCatalog?: boolean;
   keySource?: "existing" | "new";
@@ -54,21 +56,23 @@ function defaultCredentialStorage() {
   } catch { /* Browser storage access can be denied for this origin. */ }
 }
 
-function matchesRequestedServices(key: z.infer<typeof agentKeyResponse>["api_key"], requested: string[], acceptLegacyVoiceCatalog = false) {
+function matchesRequestedServices(key: z.infer<typeof agentKeyResponse>["api_key"], requested: string[], options: BrowserAuthorizationOptions) {
   const rows = key.effective_services;
   const services = new Set(rows.map(row => row.catalog_service_slug ?? row.slug));
-  if (acceptLegacyVoiceCatalog && !requested.includes("nyxbot-voice")) {
+  if (options.acceptLegacyVoiceCatalog && !requested.includes("nyxbot-voice")) {
     const voice = rows.filter(row => (row.catalog_service_slug ?? row.slug) === "nyxbot-voice");
     if (voice.length === 1 && voice[0]?.slug === "nyxbot-voice" && voice[0].catalog_service_slug === "nyxbot-voice") {
       services.delete("nyxbot-voice");
     }
   }
+  const optionalOpenAI = options.optionalOpenAI && !requested.includes("llm-openai");
+  if (optionalOpenAI) services.delete("llm-openai");
   const ids = new Set(rows.map(row => row.id));
   const scopes = key.scopes.trim().split(/\s+/);
   return !key.allow_all_services && !key.allow_auto_connected_services && !key.allow_all_nodes &&
     key.allowed_node_ids.length === 0 &&
     scopes.includes("proxy") && scopes.every(s => s === "proxy" || s === "read") &&
-    rows.every(s => s.is_active && serviceSlug.safeParse(s.slug).success &&
+    rows.every(s => (s.is_active || (optionalOpenAI && (s.catalog_service_slug ?? s.slug) === "llm-openai")) && serviceSlug.safeParse(s.slug).success &&
       (s.catalog_service_slug == null || serviceSlug.safeParse(s.catalog_service_slug).success)) &&
     services.size === requested.length && requested.every(s => services.has(s)) &&
     ids.size === new Set(key.allowed_service_ids).size && key.allowed_service_ids.every(id => ids.has(id));
@@ -109,9 +113,17 @@ export class BrowserAuthorization {
     this.#services = options.services === "@key" ? "@key" : [...new Set(z.array(serviceSlug).min(1).parse(options.services))].sort();
     this.#options = { ...options };
     if (options.credentialStorage === undefined) this.#options.credentialStorage = defaultCredentialStorage();
-    this.#storageKey = "nyx-assistant:pending:" + JSON.stringify([
-      this.#base.href, this.#origin, options.ownerId ?? null, this.#services, options.keySource ?? "existing",
-    ]);
+    // Keep the previous default widget key so approved grants and scoped drafts survive the upgrade.
+    const storageServices = this.#services !== "@key" && options.optionalOpenAI
+      ? [...new Set([...this.#services, "llm-openai"])].sort() : this.#services;
+    const configuration = [
+      this.#base.href, this.#origin, options.ownerId ?? null, storageServices, options.keySource ?? "existing",
+    ];
+    const oldKey = "nyx-assistant:grant:" + JSON.stringify(configuration);
+    if (options.optionalOpenAI && !this.#options.credentialStorage?.getItem(oldKey)) {
+      configuration.push("optional-openai");
+    }
+    this.#storageKey = "nyx-assistant:pending:" + JSON.stringify(configuration);
   }
 
   #request(action: string, body: object, signal: AbortSignal) {
@@ -299,7 +311,7 @@ export class BrowserAuthorization {
     if (signal.aborted || !key || !identity || (this.#options.ownerId && key.owner_id !== this.#options.ownerId) ||
         (this.#options.ownerType && key.owner_type !== this.#options.ownerType) ||
         this.#options.catalogServices?.some(slug => !key.effective_services.some(row => row.catalog_service_slug === slug)) ||
-        (this.#services !== "@key" && !matchesRequestedServices(key, this.#services, this.#options.acceptLegacyVoiceCatalog))) {
+        (this.#services !== "@key" && !matchesRequestedServices(key, this.#services, this.#options))) {
       await revokeChild();
       throw this.#error("invalidGrant");
     }

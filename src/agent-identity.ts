@@ -63,3 +63,10 @@ export function agentIdentity(response: z.infer<typeof agentKeyResponse>) {
 }
 
 export type AgentIdentity = ReturnType<typeof agentIdentity>;
+
+/** A callable voice connection in the verified NyxID grant. */
+export function isVoiceService(service: AgentIdentity["services"][number], provider: "auto" | "llm-openai" | "nyxbot-voice") {
+  const slug = service.catalogSlug ?? service.slug;
+  return service.active && !service.credentialMissing && (service.status === undefined || service.status === "active") &&
+    (slug === "llm-openai" || slug === "nyxbot-voice") && (provider === "auto" || provider === slug);
+}

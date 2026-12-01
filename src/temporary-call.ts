@@ -1,4 +1,4 @@
-import type { AgentIdentity } from "./agent-identity.ts";
+import { isVoiceService, type AgentIdentity } from "./agent-identity.ts";
 import type { NyxIDConnection } from "./connection.ts";
 import { LocalizedError } from "./i18n.ts";
 import { gatherIce, openMicrophone } from "./widget-call.ts";
@@ -124,7 +124,7 @@ export class TemporaryCall {
     try {
       const identity = await this.#connection.getAgentIdentity(AbortSignal.any([signal, AbortSignal.timeout(7000)]));
       signal.throwIfAborted();
-      if (!identity.services.some(row => row.id === this.#service.id && row.active && (row.catalogSlug ?? row.slug) === "llm-openai"))
+      if (!identity.services.some(row => row.id === this.#service.id && isVoiceService(row, "llm-openai")))
         throw new LocalizedError("voiceAccessLost");
       this.#check = window.setTimeout(() => void this.#checkGrant(), 15_000);
     } catch { if (!signal.aborted) this.#failed(new LocalizedError("voiceAccessLost")); }

@@ -1,5 +1,5 @@
 import type { NyxIDConnection } from "./connection.ts";
-import type { AgentIdentity } from "./agent-identity.ts";
+import { isVoiceService, type AgentIdentity } from "./agent-identity.ts";
 import { LocalizedError, type MessageKey } from "./i18n.ts";
 import { VoiceClient, VoiceConnectionUnavailable, type VoiceAgent, type VoiceOption, type VoiceOptions } from "./voice.ts";
 import { TemporaryCall } from "./temporary-call.ts";
@@ -216,7 +216,7 @@ export class WidgetVoice {
       signal.throwIfAborted();
       this.#identity = identity;
       const services = this.#voiceService === "llm-openai" ? [] :
-        identity.services.filter(s => s.active && (s.catalogSlug ?? s.slug) === "nyxbot-voice");
+        identity.services.filter(s => isVoiceService(s, "nyxbot-voice"));
       const bots = [];
       for (const service of services) {
         signal.throwIfAborted();
@@ -231,7 +231,7 @@ export class WidgetVoice {
       this.#bots = bots;
       if (!bots.length) {
         if (this.#voiceService !== "nyxbot-voice") {
-          const providers = identity.services.filter(s => s.active && (s.catalogSlug ?? s.slug) === "llm-openai");
+          const providers = identity.services.filter(s => isVoiceService(s, "llm-openai"));
           if (providers.length) { await this.#chooseTemporary(providers); return; }
         }
         this.#el(".voice-repair").hidden = false;
