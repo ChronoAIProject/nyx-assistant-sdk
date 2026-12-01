@@ -31,6 +31,7 @@
 | `examples/macos/Window.swift` | AppKit、locales.json、系统语言偏好、当前窗口选择、独立进程的结果 | macOS 用户执行和核对原生列表修改 | 每个窗口一个 Node 进程 |
 | `examples/macos/bridge.mjs` | 标准输入输出、窗口语言、locales.json、SDK、已授权服务 | 原生窗口调用 NyxID 并处理结果 | 未知 |
 | `README.md` | 公共导出和上述入口 | 接入方安装、注册工具和复现示例 | 未知 |
+| `src/page-guide.ts` | 当前文档正文、标题、选区、可选导读目标和宿主工具 | 启用页面导读的文字与语音用户定位、分页阅读与续讲 | 每次查询扫描当前正文的标题与导读目标 |
 | `src/widget.ts` | 公共 SDK、Nyx 聊天适配器、浏览器授权接口、Markdown 渲染、挂件样式、默认麦克风请求和本地化文字 | 静态页用户打开挂件、选择文字或含语音的授权、在设置中管理授权及本站语音偏好、发送、恢复和切换身份 | 单次加载浏览器包 |
 | `src/messages.ts` | 中英文界面、无障碍标签、宿主工具和错误文案 | SDK 与挂件显示配置语言的控件、状态和错误 | 随挂件加载 |
 | `src/markdown.ts` | 已完成的回复、图片备用标签、i18n.ts、Marked GFM、DOMPurify 和浏览器 DOM | 挂件与自建网页创建可阅读的消息片段 | 每条最终回复渲染一次 |
