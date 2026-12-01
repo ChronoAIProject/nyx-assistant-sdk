@@ -24,9 +24,9 @@ test("changing widget language preserves its inputs and localizes a pending auth
   const view = widget.shadowRoot!;
   const input = view.querySelector("textarea")!;
   input.value = "keep my draft";
-  assert.equal(view.querySelector(".connect")!.textContent, "连接 NyxID");
+  assert.equal(view.querySelector(".connect")!.textContent, "仅文字聊天");
   widget.lang = "en-US";
-  assert.equal(view.querySelector(".connect")!.textContent, "Connect to NyxID");
+  assert.equal(view.querySelector(".connect")!.textContent, "Text only");
   assert.equal(input.getAttribute("aria-label"), "Message");
   const original = globalThis.fetch;
   try {
@@ -97,10 +97,11 @@ test("browser language preferences are tried in order with Chinese as the final 
   }
 });
 
-for (const [voiceEnabled, openAI] of [
-  [true, "absent"], [true, "available"], [true, "missing-credential"], [true, "inactive"], [false, "absent"],
+for (const [voiceEnabled, mode, openAI] of [
+  [true, "text", "absent"], [true, "voice", "absent"], [true, "voice", "available"],
+  [true, "voice", "missing-credential"], [true, "voice", "inactive"], [false, "text", "absent"],
 ] as const) {
-  test(`widget offers voice according to the approved OpenAI connection (voice=${voiceEnabled}, OpenAI=${openAI})`, async t => {
+  test(`widget offers voice according to the approved OpenAI connection (voice=${voiceEnabled}, mode=${mode}, OpenAI=${openAI})`, async t => {
     const widget = new NyxAssistantElement();
     widget.dataset.storage = "memory";
     if (!voiceEnabled) widget.dataset.keySource = "new";
@@ -127,14 +128,22 @@ for (const [voiceEnabled, openAI] of [
     document.body.append(widget);
     try {
       assert.equal(widget.voiceEnabled, voiceEnabled);
-      widget.connect();
-      await new Promise(resolve => setTimeout(resolve, 0));
       const view = widget.shadowRoot!;
+      if (voiceEnabled) {
+        widget.connect();
+        assert.equal(requests, 0, "opening the choices does not start enrollment");
+        assert.equal(view.querySelector<HTMLButtonElement>(".connect-voice")!.hidden, false);
+      } else {
+        assert.equal(view.querySelector<HTMLButtonElement>(".connect-voice")!.hidden, true);
+      }
+      view.querySelector<HTMLButtonElement>(mode === "voice" ? ".connect-voice" : ".connect")!.click();
+      await new Promise(resolve => setTimeout(resolve, 0));
       const login = new URL(view.querySelector<HTMLAnchorElement>(".verify")!.href);
       assert.equal(login.origin, "https://nyxid.ai");
       assert.equal(login.searchParams.get("key_source"), "new");
       assert.equal(login.searchParams.get("permissions"), "proxy");
-      assert.deepEqual(login.searchParams.get("services")!.split(",").sort(), services);
+      assert.deepEqual(login.searchParams.get("services")!.split(",").sort(),
+        mode === "voice" ? [...services, "llm-openai"] : services);
       await new Promise<void>(resolve => widget.addEventListener("nyx-ready", () => resolve(), { once: true }));
       const phone = view.querySelector<HTMLButtonElement>(".voice-toggle")!;
       const canCall = voiceEnabled && openAI === "available";
@@ -142,9 +151,16 @@ for (const [voiceEnabled, openAI] of [
       assert.equal(view.querySelector<HTMLElement>(".voice-preference")!.hidden, !canCall);
       assert.equal(view.querySelector("textarea")!.hidden, false);
       const input = view.querySelector("textarea")!;
+      assert.equal(view.activeElement, input);
+      const send = view.querySelector<HTMLButtonElement>(".send")!;
+      assert.equal(send.disabled, true);
+      assert.equal(send.hidden, canCall);
+      input.value = "   "; input.dispatchEvent(new Event("input"));
+      assert.equal(send.disabled, true);
       input.value = "hello"; input.dispatchEvent(new Event("input"));
       assert.equal(phone.hidden, true);
       assert.equal(view.querySelector<HTMLButtonElement>(".send")!.hidden, false);
+      assert.equal(send.disabled, false);
       assert.equal(requests, 1);
     } finally {
       widget.remove();
@@ -188,11 +204,11 @@ test("the default widget reuses its previous catalog voice grant for a temporary
   document.body.append(widget);
   const ready = new Promise<void>(resolve => widget.addEventListener("nyx-ready", () => resolve(), { once: true }));
   try {
-    widget.connect();
+    widget.connect("voice");
     await new Promise(resolve => setTimeout(resolve, 0));
     const view = widget.shadowRoot!;
     const link = new URL(view.querySelector<HTMLAnchorElement>(".verify")!.href);
-    assert.deepEqual(link.searchParams.get("services")!.split(","), requested.filter(s => s !== "llm-openai"));
+    assert.deepEqual(link.searchParams.get("services")!.split(","), requested);
     await ready;
     assert.deepEqual(widget.access?.services, [...requested, "nyxbot-voice"].sort());
     view.querySelector<HTMLButtonElement>(".voice-toggle")!.click();
