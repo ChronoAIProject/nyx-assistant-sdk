@@ -152,6 +152,18 @@ for (const [voiceEnabled, mode, openAI] of [
       assert.equal(view.querySelector("textarea")!.hidden, false);
       const input = view.querySelector("textarea")!;
       assert.equal(view.activeElement, input);
+      const toggle = view.querySelector<HTMLButtonElement>(".settings-toggle")!;
+      const settings = view.getElementById(toggle.getAttribute("aria-controls")!)!;
+      assert.equal(settings.hidden, true);
+      toggle.click();
+      assert.equal(toggle.getAttribute("aria-expanded"), "true");
+      assert.equal(settings.hidden, false);
+      assert.ok(settings.querySelector<HTMLAnchorElement>(".access a")!.href);
+      assert.equal(settings.querySelector<HTMLElement>(".disconnect")!.hidden, false);
+      toggle.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      assert.equal(toggle.getAttribute("aria-expanded"), "false");
+      assert.equal(settings.hidden, true);
+      assert.equal(view.activeElement, toggle);
       const send = view.querySelector<HTMLButtonElement>(".send")!;
       assert.equal(send.disabled, true);
       assert.equal(send.hidden, canCall);

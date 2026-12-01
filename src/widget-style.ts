@@ -88,11 +88,15 @@ button:focus-visible, a:focus-visible {
   inset: auto 0 calc(100% + 6px) auto;
 }
 :host([layout="anchored"][position="left"]) .panel { left: 0; right: auto; }
-.identity, .send-icon { display: none; }
-.access { padding: .45em .9em; font-size: .88em; border-bottom: 1px solid var(--_nyx-line); }
-.access summary { cursor: pointer; }
-.access p { margin: .4em 0; overflow-wrap: anywhere; }
+.identity { display: none; }
+.settings { padding: .85em 1em; border-block: 1px solid var(--_nyx-line); background: var(--_nyx-control); font-size: .9em; }
+.settings > :not([hidden]) ~ :not([hidden]) { margin-top: .7em; }
+.access p { margin: .25em 0; overflow-wrap: anywhere; color: var(--_nyx-muted); }
 .access a { color: var(--_nyx-accent); }
+.voice-preference { display: flex; align-items: center; justify-content: space-between; gap: 1em; cursor: pointer; }
+.voice-preference input { accent-color: var(--_nyx-accent); width: 1.1em; height: 1.1em; }
+.settings-toggle, .cancel { min-height: 32px; padding: .3em .6em; border-color: transparent; background: transparent; color: var(--_nyx-muted); }
+.settings-toggle[aria-expanded="true"] { background: var(--_nyx-control); color: var(--_nyx-ink); }
 .starters {
   flex: 0 1 auto;
   min-height: 0;
@@ -203,7 +207,9 @@ textarea {
   min-width: 0;
   min-height: 32px;
   max-height: 6em;
-  height: 2.25em;
+  line-height: 1.45;
+  height: auto;
+  overflow-y: auto;
   resize: none;
   border: 0;
   outline: 0;
@@ -212,8 +218,9 @@ textarea {
   background: transparent;
 }
 @supports (field-sizing: content) {
-  textarea:not(:placeholder-shown) { field-sizing: content; height: auto; }
+  textarea { field-sizing: content; }
 }
+textarea:placeholder-shown { overflow-y: hidden; }
 textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
 .connect-options { display: flex; flex-wrap: wrap; gap: .5em; }
 .send, .connect, .connect-voice, .resume { min-height: 32px; padding: .3em .85em; }
@@ -236,51 +243,51 @@ textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
 }
 :host([appearance="console"]) .bubble,
 :host([appearance="console"]) .identity {
-  display: inline-block;
-  width: 1.6em;
-  height: 1.6em;
-  border: 0;
-  background: var(--nyx-mark, radial-gradient(circle, var(--_nyx-accent) 25%, transparent 29%)) center / contain no-repeat;
+  display: inline-block; flex: none; width: 1.6em; height: 1.6em; border: 0; border-radius: 4px;
+  background-image: var(--nyx-mark, linear-gradient(55deg, transparent 45%, currentColor 46% 54%, transparent 55%),
+    linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor));
+  background-repeat: no-repeat;
+  background-position: center, 30% center, 70% center;
+  background-size: contain, 2px 50%, 2px 50%;
+  background-color: color-mix(in srgb, var(--_nyx-accent) 13%, transparent);
+  color: var(--_nyx-accent);
 }
 :host([appearance="console"]) .panel {
-  border-radius: 2px;
-  border-block-start: 2px solid var(--_nyx-accent);
+  border-radius: var(--nyx-radius, 8px);
   background: var(--nyx-panel-surface, var(--_nyx-paper));
-  backdrop-filter: blur(16px);
-  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
   width: min(28rem, var(--nyx-panel-max-width, calc(100vw - 32px)));
-  box-shadow: inset 0 1px color-mix(in srgb, var(--_nyx-accent) 18%, transparent);
+  box-shadow: 0 7px 25px #0003;
 }
-:host([appearance="console"]) header {
-  padding: 5px 7px 5px 12px;
-  background: linear-gradient(90deg, var(--_nyx-control), transparent 85%);
-}
-:host([appearance="console"]) header h2 { display: flex; align-items: center; gap: .55em; font-size: 1.02em; }
-:host([appearance="console"]) .disconnect { border-color: transparent; font-weight: 500; }
-:host([appearance="console"]) .panel[data-connected] .disconnect::before {
-  content: ""; display: inline-block; width: .48em; height: .48em; margin-inline-end: .48em;
-  border-radius: 50%; background: var(--nyx-connected, var(--_nyx-accent));
-}
+:host([appearance="console"]) header { padding: .45em .55em .2em .8em; border: 0; gap: .2em; }
+:host([appearance="console"]) header h2 { display: flex; align-items: center; gap: .55em; font-size: 1em; }
+:host([appearance="console"]) .controls { padding: .55em .75em .75em; }
+:host([appearance="console"]) .settings-toggle { font-weight: 500; font-size: .85em; }
+:host([appearance="console"]) .close { min-width: 32px; min-height: 32px; font-size: 1.2em; }
 :host([appearance="console"]) .msg { width: auto; max-width: none; padding: .3em 0 .3em .75em; border-inline-start: 2px solid var(--_nyx-accent); }
 :host([appearance="console"]) .user { margin-inline-start: 0; background: transparent; border: 0; border-radius: 0; border-inline-start: 2px solid var(--_nyx-muted); color: var(--_nyx-muted); }
-:host([appearance="console"]) form { border: 0; border-radius: 0; background: transparent; padding: 0; }
-:host([appearance="console"]) textarea { padding-inline-start: .25em; }
-:host([appearance="console"]) form:focus-within { box-shadow: inset 0 -1px var(--_nyx-accent); }
-:host([appearance="console"]) .send { align-self: center; padding: 0; width: 30px; min-height: 30px; border-radius: 50%; }
-:host([appearance="console"]) .send-label { display: none; }
-:host([appearance="console"]) .send-icon { display: inline; font: 600 1.1rem/1 system-ui; }
-:host([appearance="console"]) form[data-text-only] { border: 1px solid var(--_nyx-line); padding: 3px; }
-:host([appearance="console"]) form[data-text-only]:focus-within { border-color: var(--_nyx-accent); }
-:host([appearance="console"]) form[data-text-only] .send { width: auto; padding-inline: .75em; border-radius: var(--_nyx-corner); }
-:host([appearance="console"]) form[data-text-only] .send-label { display: inline; }
-:host([appearance="console"]) form[data-text-only] .send-icon { display: none; }
-:host([appearance="console"]) ::slotted(button[slot="prompt"]) { border: 0; border-inline-start: 2px solid var(--_nyx-line); border-radius: 0; font-size: .89em; }
+:host([appearance="console"]) form {
+  align-items: flex-end; padding: .28em; gap: .3em; border-radius: max(4px, var(--_nyx-corner));
+  background: var(--_nyx-control); border-color: color-mix(in srgb, var(--_nyx-line) 70%, transparent);
+}
+:host([appearance="console"]) form:focus-within { border-color: color-mix(in srgb, var(--_nyx-accent) 48%, var(--_nyx-line)); }
+:host([appearance="console"]) textarea { padding: .4em .5em; min-height: 2.25em; }
+:host([appearance="console"]) :is(.voice-toggle, .send) {
+  min-height: 2.6em; padding-inline: .75em; border-radius: max(3px, var(--_nyx-corner));
+  font-size: .85em; font-weight: 600;
+}
+:host([appearance="console"]) .voice-toggle {
+  color: var(--_nyx-accent); background: color-mix(in srgb, var(--_nyx-accent) 12%, var(--_nyx-paper));
+}
+:host([appearance="console"]) .voice-toggle:hover:enabled { background: color-mix(in srgb, var(--_nyx-accent) 20%, var(--_nyx-paper)); }
+:host([appearance="console"]) .send:disabled { background: transparent; color: var(--_nyx-muted); border-color: transparent; }
+:host([appearance="console"]) ::slotted(button[slot="prompt"]) { background: transparent; color: var(--_nyx-muted); border-radius: var(--_nyx-corner);
+  font-size: .85em; padding: .35em .65em; }
 :host([appearance="console"]) ::slotted(button[slot="prompt"]:hover) { color: var(--_nyx-accent); border-color: var(--_nyx-accent); }
 :host([layout="embedded"]) { position: relative; inset: auto; z-index: auto; display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
 :host([layout="embedded"]) .panel { flex: 1; width: 100%; max-height: none; min-height: 0; border: 0; border-radius: 0; box-shadow: none; }
 :host([layout="embedded"]) :is(.launch, .close, header h2) { display: none; }
 :host([layout="embedded"]) header { justify-content: flex-end; }
-:host([layout="embedded"]) header:has(.disconnect[hidden]) { display: none; }
+:host([layout="embedded"]) header:has(.settings-toggle[hidden]):has(.cancel[hidden]) { display: none; }
 :host([layout="embedded"]) .chat { flex: 1 1 auto; }
 :host([layout="embedded"]) .controls { margin-top: auto; }
 .voice-toggle {
