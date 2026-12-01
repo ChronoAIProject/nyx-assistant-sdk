@@ -5,6 +5,26 @@ import type { AgentIdentity } from "./agent-identity.ts";
 
 type Service = AgentIdentity["services"][number];
 
+export async function openMicrophone(signal: AbortSignal) {
+  if (!navigator.mediaDevices?.getUserMedia) throw new LocalizedError("microphoneUnavailable");
+  let media: MediaStream;
+  try {
+    media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+  } catch (error) {
+    if (error instanceof DOMException) {
+      if (error.name === "NotFoundError") throw new LocalizedError("microphoneMissing");
+      if (error.name === "NotAllowedError") throw new LocalizedError("microphoneDenied");
+      if (error.name === "NotReadableError") throw new LocalizedError("microphoneUnavailable");
+    }
+    throw error;
+  }
+  if (signal.aborted) {
+    media.getTracks().forEach(track => track.stop());
+    signal.throwIfAborted();
+  }
+  return media;
+}
+
 export async function gatherIce(peer: RTCPeerConnection, signal: AbortSignal) {
   await peer.setLocalDescription(await peer.createOffer());
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(6000)]);
@@ -93,15 +113,9 @@ export class WidgetCall {
     });
   }
 
-  async start(agentId: string, preferences: VoicePreferences, pcm: boolean) {
+  async start(agentId: string, preferences: VoicePreferences, pcm: boolean, dialMedia?: MediaStream) {
     const signal = this.#abort.signal;
-    if (!navigator.mediaDevices?.getUserMedia) throw new LocalizedError("microphoneUnavailable");
-    const media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
-    if (signal.aborted) {
-      media.getTracks().forEach(track => track.stop());
-      signal.throwIfAborted();
-    }
-    this.#media = media;
+    const media = this.#media = dialMedia ?? await openMicrophone(signal);
     for (const track of media.getAudioTracks()) {
       track.enabled = false;
       track.onended = () => this.#failed(new LocalizedError("microphoneUnavailable"));
