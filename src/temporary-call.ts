@@ -1,7 +1,7 @@
 import type { AgentIdentity } from "./agent-identity.ts";
 import type { NyxIDConnection } from "./connection.ts";
 import { LocalizedError } from "./i18n.ts";
-import { gatherIce } from "./widget-call.ts";
+import { gatherIce, openMicrophone } from "./widget-call.ts";
 import { RealtimeTour, type TourBriefing } from "./realtime-tour.ts";
 import { TabScreenshot } from "./tab-screenshot.ts";
 import { RealtimeTools, type VoiceApplication } from "./realtime-tools.ts";
@@ -43,16 +43,10 @@ export class TemporaryCall {
     this.#identity = identity;
   }
 
-  async start() {
+  async start(dialMedia?: MediaStream) {
     const signal = this.#stop.signal;
-    if (!navigator.mediaDevices?.getUserMedia) throw new LocalizedError("microphoneUnavailable");
+    const media = this.#media = dialMedia ?? await openMicrophone(signal);
     if (typeof RTCPeerConnection === "undefined") throw new LocalizedError("voiceUnavailable");
-    const media = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
-    if (signal.aborted) {
-      media.getTracks().forEach(track => track.stop());
-      signal.throwIfAborted();
-    }
-    this.#media = media;
     const peer = this.#peer = new RTCPeerConnection();
     for (const track of media.getAudioTracks()) {
       track.onended = () => this.#failed(new LocalizedError("microphoneUnavailable"));

@@ -4,7 +4,7 @@ import { LocalizedError, type MessageKey } from "./i18n.ts";
 import { VoiceClient, VoiceConnectionUnavailable, type VoiceAgent, type VoiceOption, type VoiceOptions } from "./voice.ts";
 import { TemporaryCall } from "./temporary-call.ts";
 import type { VoiceApplication } from "./realtime-tools.ts";
-import { WidgetCall } from "./widget-call.ts";
+import { openMicrophone, WidgetCall } from "./widget-call.ts";
 
 type Service = AgentIdentity["services"][number];
 type VoiceService = "llm-openai" | "nyxbot-voice" | "auto";
@@ -13,6 +13,7 @@ export class WidgetVoice {
   #call?: TemporaryCall | WidgetCall;
   #temporary: Service[] = [];
   #load?: AbortController;
+  #dialMedia?: MediaStream;
   #connection?: NyxIDConnection;
   #app?: VoiceApplication;
   #identity?: AgentIdentity;
@@ -29,6 +30,7 @@ export class WidgetVoice {
   #toggle: HTMLButtonElement;
   #chat: HTMLElement;
   #changed: () => void;
+  onMicrophoneError?: (key: MessageKey) => boolean;
   #captions = new Map<string, HTMLElement>();
   #startedAt = 0;
   #timer?: number;
@@ -65,13 +67,13 @@ export class WidgetVoice {
         <button type="button" class="voice-end" data-label="voiceEnd" hidden></button>
       </div>`;
     toggle.onclick = () => {
-      if (!this.#connection || this.#visible) return;
+      if (!this.#connection || this.#visible || toggle.hidden) return;
       this.#visible = true;
       this.#toggle.setAttribute("aria-expanded", "true");
       this.#changed();
       this.#el(".voice-name").textContent = this.#text("voiceCall");
       this.#el(".voice-back").focus();
-      void this.#discover();
+      void this.#discover(true);
     };
     this.#el(".voice-back").onclick = () => { void this.reset(); toggle.focus(); };
     this.#el(".voice-retry").onclick = () => void this.#discover();
@@ -127,7 +129,12 @@ export class WidgetVoice {
     }
     return ended;
   }
+  #releaseDialMedia() {
+    this.#dialMedia?.getTracks().forEach(track => track.stop());
+    this.#dialMedia = undefined;
+  }
   reset() {
+    this.#releaseDialMedia();
     this.#load?.abort();
     this.#load = undefined;
     const ending = this.#finish();
@@ -158,7 +165,11 @@ export class WidgetVoice {
     this.#el(".voice-status").textContent = this.#status ? [this.#text(this.#status, this.#statusValue), this.#detail].filter(Boolean).join(" ") : "";
   }
   #error(error: unknown) {
-    if (error instanceof LocalizedError) this.#setStatus(error.key, "", error.value);
+    if (error instanceof LocalizedError) {
+      if (["microphoneMissing", "microphoneUnavailable", "microphoneDenied"].includes(error.key)
+        && this.onMicrophoneError?.(error.key)) return;
+      this.#setStatus(error.key, "", error.value);
+    }
     else if (error instanceof DOMException && error.name === "NotAllowedError") this.#setStatus("microphoneDenied");
     else this.#setStatus("voiceFailed", error instanceof Error ? error.message : "");
   }
@@ -183,13 +194,23 @@ export class WidgetVoice {
     this.#el<HTMLDetailsElement>(".voice-settings").open = true;
     this.#ready();
   }
-  async #discover() {
+  async #discover(requestMicrophone = false) {
+    let media: MediaStream | undefined;
     const signal = this.#loading();
     this.#el(".voice-repair").hidden = this.#el(".voice-settings").hidden = true;
     this.#bots = [];
     this.#temporary = [];
     try {
       if (!this.#connection!.hasAgentKey) throw new LocalizedError("voiceProxy");
+      if (requestMicrophone) {
+        this.#setStatus("voiceStarting");
+        media = await openMicrophone(signal);
+        if (signal.aborted) {
+          media.getTracks().forEach(track => track.stop());
+          return;
+        }
+        this.#dialMedia = media;
+      }
       const connection = this.#connection!;
       const identity = await connection.getAgentIdentity(signal);
       signal.throwIfAborted();
@@ -229,6 +250,10 @@ export class WidgetVoice {
       this.#el<HTMLDetailsElement>(".voice-settings").open = this.#bots.length > 1;
       await this.#options();
     } catch (error) { if (!signal.aborted) this.#error(error); }
+    finally {
+      // A provider choice or failed lookup ends this dial attempt. A started call owns its stream.
+      if (media && media === this.#dialMedia) this.#releaseDialMedia();
+    }
   }
   #selectedBot() { return this.#bots.find(b => b.service.id === this.#select(".voice-bot").value); }
   async #options() {
@@ -274,7 +299,12 @@ export class WidgetVoice {
     this.#setStatus(ready ? "voiceReady" : "voiceNoProvider");
   }
   async #start() {
-    if (this.#call || this.#ending) return;
+    if (this.#ending) {
+      const load = this.#load;
+      await this.#ending.catch(() => {});
+      if (!this.#visible || load !== this.#load) return;
+    }
+    if (this.#call) return;
     const selected = this.#temporary.find(s => s.id === this.#select(".voice-provider").value);
     const option = this.#option(), bot = this.#selectedBot(), agent = this.#agent;
     if (!selected && (!option || !bot || !agent)) return;
@@ -325,14 +355,16 @@ export class WidgetVoice {
     this.#select(".voice-bot").disabled = this.#select(".voice-provider").disabled = true;
     this.#setStatus("voiceStarting");
     try {
-      if (call instanceof TemporaryCall) { await call.start(); return; }
+      const media = this.#dialMedia;
+      this.#dialMedia = undefined;
+      if (call instanceof TemporaryCall) { await call.start(media); return; }
       if (!option || !agent) return;
       const saved = this.#choices?.preferences;
       const voice = option.voice?.voices?.find(v => v.id === saved?.voice)?.id ?? option.voice?.voices?.[0]?.id;
       await call.start(agent.agent_id, {
         service_id: option.service_id, connection_id: option.connection_id, key_source: option.key_source,
         model: option.model, voice, language: saved?.language, input_mode: pcm ? "push_to_talk" : "automatic",
-      }, pcm);
+      }, pcm, media);
     } catch (error) { if (this.#call === call) await this.#finish(error); }
   }
   #renderCaptions(captions: unknown[]) {

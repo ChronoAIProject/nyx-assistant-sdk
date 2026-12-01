@@ -31,7 +31,7 @@
 | `examples/macos/Window.swift` | AppKit、locales.json、系统语言偏好、当前窗口选择、独立进程的结果 | macOS 用户执行和核对原生列表修改 | 每个窗口一个 Node 进程 |
 | `examples/macos/bridge.mjs` | 标准输入输出、窗口语言、locales.json、SDK、已授权服务 | 原生窗口调用 NyxID 并处理结果 | 未知 |
 | `README.md` | 公共导出和上述入口 | 接入方安装、注册工具和复现示例 | 未知 |
-| `src/widget.ts` | 公共 SDK、Nyx 聊天适配器、浏览器授权接口、Markdown 渲染、挂件样式和本地化文字 | 静态页用户打开挂件、授权、发送、恢复和切换身份 | 单次加载浏览器包 |
+| `src/widget.ts` | 公共 SDK、Nyx 聊天适配器、浏览器授权接口、Markdown 渲染、挂件样式和本地化文字 | 静态页用户打开挂件、授权、控制本站语音偏好、发送、恢复和切换身份 | 单次加载浏览器包 |
 | `src/messages.ts` | 中英文界面、无障碍标签、宿主工具和错误文案 | SDK 与挂件显示配置语言的控件、状态和错误 | 随挂件加载 |
 | `src/markdown.ts` | 已完成的回复、图片备用标签、i18n.ts、Marked GFM、DOMPurify 和浏览器 DOM | 挂件与自建网页创建可阅读的消息片段 | 每条最终回复渲染一次 |
 | `test/markdown.test.ts` | 渲染模块、jsdom 与代表性 Markdown | npm test 检查结构、内容、链接和本地化图片标签 | 未知 |
@@ -59,7 +59,7 @@
 | `src/widget-script.ts` | 挂件类与静态脚本参数 | 单文件脚本注册并自动挂载；模块使用方自行注册 | 一次页面挂载 |
 
 | `src/i18n.ts` | messages.ts、语言偏好与带参数的消息编号 | SDK 宿主、连接、挂件、Markdown、授权和聊天适配器按当前语言读取控件与诊断 | 随挂件打包 |
-| `test/widget-language.test.ts` | jsdom、挂件、模拟授权响应 | 验证页面与浏览器语言选择、回退、保留会话和草稿并更新含 HTTP 状态的错误 | 未知 |
+| `test/widget-language.test.ts` | jsdom、挂件、模拟授权响应 | 验证页面与浏览器语言选择、回退、保留会话和草稿、更新含 HTTP 状态的错误、无麦克风时回到文字、重新拨号和关闭通话 | 未知 |
 | `src/widget-voice.ts` | 当前授权、Bot Voice 选项和字幕 | 挂件选择 Bot 和模型，开始或挂断通话 | 仅展开语音时查询 |
 | `src/relay.ts` | SDK 包版本 | 挂件和示例页选择官方转发服务 | 构建时读取 |
 | `src/realtime-tools.ts` | 当前页面、已授权连接和实时模型的函数调用 | 临时语音读取页面上下文、执行注册工具及请求 Nyx 服务 | 按通话调用 |
@@ -67,7 +67,7 @@
 | `src/realtime-tour.ts` | 实时音频播放、用户语音、工具响应事件与宿主页的可选摘要 | 导览会话在自然衔接时读取当轮摘要，暂停时释放收集器 | 每通导览一个可取消定时器 |
 | `src/tab-screenshot.ts` | 当前标签页授权、Capture Handle、WebRTC 消息大小 | 临时通话按需提供当前页 JPEG | 最长边 1024 像素，每次调用一帧 |
 | `src/temporary-call.ts` | 已授权 OpenAI 连接、宿主页的 data-voice-model、麦克风、WebRTC | 挂件临时语音通话与字幕 | 通话时传输音频和核验授权 |
-| `src/widget-call.ts` | 麦克风、VoiceClient、WebRTC、Web Audio | 挂件双向音频和播放进度 | 通话时启用设备和心跳 |
+| `src/widget-call.ts` | 麦克风、VoiceClient、WebRTC、Web Audio | 临时通话和 Bot 通话共用默认麦克风采集与设备诊断，Bot 通话维护双向音频和播放进度 | 通话时启用设备和心跳 |
 | `server/voice.mjs` | 站点来源、子凭据和固定上游 | 网页语音 HTTP 和 WebSocket 转发 | 通话期间两条 WebSocket |
 | `server/package.json` | ws 的固定版本 | 转发服务安装和镜像构建 | 一个运行时依赖 |
 | `server/package-lock.json` | 包版本和完整性 | 重建转发服务依赖 | 一份锁文件 |

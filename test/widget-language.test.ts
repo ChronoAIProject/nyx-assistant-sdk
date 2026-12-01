@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { officialRelay } from "../src/relay.ts";
 import { JSDOM } from "jsdom";
 
@@ -8,6 +8,14 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, H
   Event: dom.window.Event, CustomEvent: dom.window.CustomEvent, location: dom.window.location });
 const { NyxAssistantElement } = await import("../src/widget.ts");
 dom.window.customElements.define("nyx-assistant", NyxAssistantElement);
+
+function mockMicrophone(t: TestContext) {
+  const original = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+    getUserMedia: async () => ({ getTracks: () => [] }),
+  } });
+  t.after(() => original ? Object.defineProperty(navigator, "mediaDevices", original) : Reflect.deleteProperty(navigator, "mediaDevices"));
+}
 
 test("changing widget language preserves its inputs and localizes a pending authorization failure", async () => {
   const widget = document.createElement("nyx-assistant");
@@ -141,6 +149,7 @@ for (const voiceEnabled of [true, false]) {
 
 test("the default widget reuses its previous catalog voice grant for a temporary call", { timeout: 3500 }, async t => {
   const { TemporaryCall } = await import("../src/temporary-call.ts");
+  mockMicrophone(t);
   const { promise: started, resolve: connected } = Promise.withResolvers<void>();
   const start = t.mock.method(TemporaryCall.prototype, "start", async () => connected());
   for (const [name, value] of [["Option", dom.window.Option], ["Audio", dom.window.Audio]] as const) {
@@ -191,6 +200,7 @@ test("the default widget reuses its previous catalog voice grant for a temporary
 });
 
 test("a catalog-only voice grant can refresh the same key and select a newly published Bot", async t => {
+  mockMicrophone(t);
   const { WidgetVoice } = await import("../src/widget-voice.ts");
   const { NyxIDConnection } = await import("../src/connection.ts");
   t.mock.method(globalThis, "fetch", fetchResponse);
@@ -292,4 +302,114 @@ test("refresh restores only a verified scoped draft and panel, keeping voice idl
     assert.equal(next.panel.hidden, true);
     next.widget.remove();
   }
+});
+
+test("a missing default microphone returns to chat, and a later call can use a plugged-in input", { timeout: 4000 }, async t => {
+  const { BrowserAuthorization } = await import("../src/widget-auth.ts");
+  const { NyxIDConnection } = await import("../src/connection.ts");
+  const connection = NyxIDConnection.fromAgentKey("https://relay.test", "child");
+  const service = { id: "openai", slug: "llm-openai", label: "OpenAI", active: true };
+  t.mock.method(BrowserAuthorization.prototype, "restore", async () => ({
+    connection, credentialId: "child", access: { services: ["llm-nyx", "llm-openai"], managementUrl: "https://id.test/keys" },
+  }));
+  t.mock.method(connection, "getAgentIdentity", async () => ({ services: [service], scopes: ["proxy"] }));
+  const requestCall = t.mock.method(connection, "requestService", async () => new Response("v=0\r\n"));
+  let failure = "NotFoundError";
+  let pending: Promise<void> | undefined;
+  const track = { stop: t.mock.fn() };
+  const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  const capture = t.mock.fn(async (constraints: MediaStreamConstraints) => {
+    assert.ok(constraints.audio);
+    assert.equal(typeof constraints.audio === "object" && "deviceId" in constraints.audio, false);
+    if (failure) throw new DOMException("Capture failed", failure);
+    await pending;
+    return stream;
+  });
+  // jsdom allocates timers in its Window. Match the browser’s global timer namespace.
+  t.mock.method(window, "setInterval", setInterval);
+  t.mock.method(window, "setTimeout", setTimeout);
+  const addTrack = t.mock.fn();
+  class Peer {
+    iceGatheringState = "complete";
+    localDescription = { sdp: "v=0" };
+    events = { onopen: () => {} };
+    addTrack = addTrack;
+    createDataChannel() { return this.events; }
+    async createOffer() { return this.localDescription; }
+    async setLocalDescription() {}
+    async setRemoteDescription() { this.events.onopen(); }
+    close() {}
+  }
+  for (const [object, key, value] of [
+    [globalThis, "RTCPeerConnection", Peer], [globalThis, "Option", dom.window.Option],
+    [globalThis, "Audio", class { pause() {} }], [navigator, "mediaDevices", { getUserMedia: capture }],
+  ] as const) {
+    const original = Object.getOwnPropertyDescriptor(object, key);
+    Object.defineProperty(object, key, { configurable: true, value });
+    t.after(() => original ? Object.defineProperty(object, key, original) : Reflect.deleteProperty(object, key));
+  }
+  const mount = async () => {
+    const widget = new NyxAssistantElement();
+    const ready = new Promise(resolve => widget.addEventListener("nyx-ready", resolve, { once: true }));
+    document.body.append(widget);
+    t.after(() => widget.remove());
+    await ready;
+    const view = widget.shadowRoot!;
+    return { widget, view, preference: view.querySelector<HTMLInputElement>(".voice-preference input")!,
+      phone: view.querySelector<HTMLButtonElement>(".voice-toggle")!, input: view.querySelector("textarea")! };
+  };
+  t.after(() => dom.window.localStorage.clear());
+  const { widget, view, preference, phone, input } = await mount();
+  widget.lang = "en";
+  const host = widget.host;
+  view.querySelector<HTMLButtonElement>(".launch")!.click();
+  assert.equal(capture.mock.callCount(), 0);
+  phone.click();
+  assert.equal(capture.mock.callCount(), 1, "dial requests the microphone inside the click handler");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(view.querySelector(".status")!.textContent, /no microphone/i);
+  assert.equal(view.activeElement, input);
+  assert.equal(view.querySelector("form")!.hidden, false);
+  assert.equal(requestCall.mock.callCount(), 0);
+  assert.equal(widget.host, host);
+  widget.lang = "zh";
+  assert.match(view.querySelector(".status")!.textContent, /未找到麦克风/);
+  preference.click();
+  assert.ok(phone.hidden);
+  input.value = "keep my draft";
+  input.dispatchEvent(new Event("input"));
+  assert.equal(view.querySelector<HTMLButtonElement>(".send")!.hidden, false);
+  assert.equal((await mount()).preference.checked, false);
+  preference.click();
+  assert.equal(input.value, "keep my draft");
+  assert.equal(capture.mock.callCount(), 1);
+  input.value = "";
+  input.dispatchEvent(new Event("input"));
+  failure = "NotAllowedError";
+  phone.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(view.querySelector(".status")!.textContent, /允许此站点使用麦克风/);
+  assert.equal(requestCall.mock.callCount(), 0);
+
+  failure = "";
+  const permission = Promise.withResolvers<void>();
+  pending = permission.promise;
+  phone.click();
+  preference.click();
+  permission.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(track.stop.mock.callCount(), 1);
+  assert.equal(requestCall.mock.callCount(), 0);
+  preference.click();
+  pending = undefined;
+  phone.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(view.querySelector(".voice-status")!.textContent, "通话中");
+  assert.equal(addTrack.mock.calls[0]?.arguments[0], track);
+  assert.equal(requestCall.mock.callCount(), 1);
+  preference.click();
+  assert.equal(track.stop.mock.callCount(), 2);
+  assert.equal(widget.host, host);
+  assert.equal(view.querySelector("form")!.hidden, false);
+  assert.equal(phone.hidden, true);
 });
