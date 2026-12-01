@@ -6,6 +6,7 @@ import { BrowserAuthorization, type PreviousGrant } from "./widget-auth.ts";
 import { widgetStyle } from "./widget-style.ts";
 import { renderAssistantMarkdown } from "./markdown.ts";
 
+import { isVoiceService, type AgentIdentity } from "./agent-identity.ts";
 import { WidgetVoice } from "./widget-voice.ts";
 import { openMicrophone } from "./widget-call.ts";
 import type { TourBriefings } from "./realtime-tour.ts";
@@ -17,6 +18,8 @@ type BrowserGrant = Awaited<ReturnType<BrowserAuthorization["connect"]>>;
 export class NyxAssistantElement extends HTMLElement {
   #root = this.attachShadow({ mode: "open" });
   #voice: WidgetVoice;
+  #voiceIdentity?: AgentIdentity;
+  #identityLookup?: AbortController;
   #microphoneCheck?: AbortController;
   #host?: AssistantHost;
   #login?: { controller: AbortController; restoreOnly: boolean };
@@ -147,6 +150,7 @@ export class NyxAssistantElement extends HTMLElement {
     };
     const preference = this.#el<HTMLInputElement>(".voice-preference input");
     preference.onchange = () => {
+      if (!this.#canOfferVoice) return;
       try { window.localStorage.setItem(voicePreferenceKey, String(preference.checked)); }
       catch { /* The choice still applies to this widget. */ }
       if (preference.checked) void this.#checkMicrophone();
@@ -277,6 +281,8 @@ export class NyxAssistantElement extends HTMLElement {
     });
   }
   #clearView() {
+    this.#identityLookup?.abort();
+    this.#voiceIdentity = undefined;
     this.#microphoneCheck?.abort();
     const released = this.#voice.setConnection();
     this.#recovery?.abort();
@@ -326,6 +332,15 @@ export class NyxAssistantElement extends HTMLElement {
     host.language = this.#locale;
     this.#host = host;
     this.#grant = grant;
+    this.#voiceIdentity = grant?.identity;
+    if (!grant && connection.hasAgentKey) {
+      const lookup = this.#identityLookup = new AbortController();
+      void connection.getAgentIdentity(lookup.signal).then(identity => {
+        if (lookup.signal.aborted) return;
+        this.#voiceIdentity = identity;
+        this.#controls();
+      }).catch(() => { /* Text remains available when the bound key cannot be verified. */ });
+    }
     this.#voice.setConnection(connection, grant?.access.managementUrl, grant ? this.#voiceService : "auto",
       { host, name: this.dataset.voiceName?.trim(), captureAfter: this.dataset.voiceScreenshotAfter, guidedTour: this.dataset.voiceTour === "true",
         tourBriefings: signal => this.tourBriefings?.(signal) ?? (() => undefined),
@@ -351,6 +366,15 @@ export class NyxAssistantElement extends HTMLElement {
     if (this.dataset.services === "@key") return "auto";
     return this.#baseServices.includes("nyxbot-voice") ? "nyxbot-voice" : "llm-openai";
   }
+  get #canOfferVoice() {
+    const identity = this.#voiceIdentity;
+    const provider = this.#grant ? this.#voiceService : "auto";
+    return this.voiceEnabled && !!identity?.scopes.includes("proxy") &&
+      identity.services.some(service => isVoiceService(service, provider));
+  }
+  get #optionalOpenAI() {
+    return this.voiceEnabled && this.#voiceService === "llm-openai" && !this.#baseServices.includes("llm-openai");
+  }
   #createFlow() {
     let storage: Storage | undefined;
     let credentialStorage: Storage | null | undefined;
@@ -359,11 +383,12 @@ export class NyxAssistantElement extends HTMLElement {
     try { storage = sessionStorage; } catch { /* Storage is optional for this visit. */ }
     const voiceService = this.#voiceService;
     const services = voiceService === "auto" ? "@key" : this.#baseServices.filter(s => s !== "nyxbot-voice");
-    if (services !== "@key" && this.voiceEnabled) services.push(voiceService);
+    const optionalOpenAI = this.#optionalOpenAI;
+    if (services !== "@key" && this.voiceEnabled && !optionalOpenAI) services.push(voiceService);
     return new BrowserAuthorization({
       language: this.#locale,
       base: this.dataset.nyxid, verificationOrigin: this.dataset.verificationOrigin,
-      services, storage, credentialStorage,
+      services, optionalOpenAI, storage, credentialStorage,
       acceptLegacyVoiceCatalog: this.voiceEnabled && this.dataset.services === undefined,
       previousGrant: this.previousGrant,
       ownerId: this.dataset.ownerId, ownerType: this.dataset.ownerId ? "personal" : undefined,
@@ -400,7 +425,7 @@ export class NyxAssistantElement extends HTMLElement {
           const link = this.#el<HTMLAnchorElement>(".verify");
           link.href = url.href;
           link.hidden = false;
-          this.#showStatus("verifyCode", code);
+          this.#showStatus(this.#optionalOpenAI ? "verifyCodeOptionalVoice" : "verifyCode", code);
           this.#controls();
         },
       );
@@ -468,9 +493,10 @@ export class NyxAssistantElement extends HTMLElement {
       ["llm-openai", "nyxbot-voice"].includes(this.#grant.access.services[0]!);
     textarea.hidden = Boolean(voiceOnly);
     const hasDraft = !voiceOnly && Boolean(textarea.value.trim());
-    const allowCalls = this.voiceEnabled && this.#el<HTMLInputElement>(".voice-preference input").checked;
+    const canOfferVoice = this.#canOfferVoice;
+    const allowCalls = canOfferVoice && this.#el<HTMLInputElement>(".voice-preference input").checked;
     this.#el<HTMLButtonElement>(".voice-toggle").disabled = !!this.#microphoneCheck && !this.#microphoneCheck.signal.aborted;
-    this.#el(".voice-preference").hidden = !this.voiceEnabled || !this.#host;
+    this.#el(".voice-preference").hidden = !canOfferVoice;
     if (this.#voice.open && this.#status?.key.startsWith("microphone")) this.#showStatus();
     const offerVoice = allowCalls && !hasDraft && !this.#busy && !pending;
     this.#el(".voice-toggle").hidden = !offerVoice;

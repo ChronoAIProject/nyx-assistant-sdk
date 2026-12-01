@@ -116,6 +116,39 @@ test("legacy widget authorization still checks services, scopes and connection I
   }
   assert.equal(revoked, cases.length);
 });
+test("optional OpenAI restores chat grants while retaining the restricted service boundary", async t => {
+  const local = storage();
+  const required = ["llm-nyx", "chrono-llm-public"];
+  const options = { services: required, optionalOpenAI: true, credentialStorage: local, clientLabel: "Test" };
+  const strict = new BrowserAuthorization({ ...options, optionalOpenAI: false, services: [...required, "llm-openai"] });
+  const flow = new BrowserAuthorization(options);
+  assert.notEqual(flow.credentialStorageKey, strict.credentialStorageKey);
+  local.setItem(strict.credentialStorageKey, "legacy-child");
+  assert.equal(new BrowserAuthorization(options).credentialStorageKey, strict.credentialStorageKey);
+  local.removeItem(strict.credentialStorageKey);
+
+  let approved = required;
+  let revoked = 0;
+  t.mock.method(globalThis, "fetch", async (_url: URL, init: RequestInit) => {
+    if (init.method === "DELETE") { revoked++; return new Response(null, { status: 204 }); }
+    return Response.json({ ...current, api_key: { ...current.api_key, allowed_service_ids: approved,
+      effective_services: approved.map(slug => ({ id: slug, slug, is_active: true })) } });
+  });
+  for (const services of [required, [...required, "llm-openai"]]) {
+    approved = services;
+    local.setItem(flow.credentialStorageKey, "child");
+    const grant = await flow.restore(new AbortController().signal);
+    assert.deepEqual(grant?.access.services, [...approved].sort());
+  }
+  assert.equal(revoked, 0);
+  for (const invalid of [["llm-openai"], [...required, "other"]]) {
+    approved = invalid;
+    local.setItem(flow.credentialStorageKey, "child");
+    await assert.rejects(flow.restore(new AbortController().signal), /撤销/);
+  }
+  assert.equal(revoked, 2);
+});
+
 test("the pending challenge resumes from the same tab without creating a second request", async t => {
   Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
   const tab = storage();
