@@ -97,14 +97,16 @@ test("browser language preferences are tried in order with Chinese as the final 
   }
 });
 
-for (const voiceEnabled of [true, false]) {
-  test(`widget requests configured chat and voice services together (voice=${voiceEnabled})`, async t => {
+for (const [voiceEnabled, openAI] of [
+  [true, "absent"], [true, "available"], [true, "missing-credential"], [true, "inactive"], [false, "absent"],
+] as const) {
+  test(`widget offers voice according to the approved OpenAI connection (voice=${voiceEnabled}, OpenAI=${openAI})`, async t => {
     const widget = new NyxAssistantElement();
     widget.dataset.storage = "memory";
     if (!voiceEnabled) widget.dataset.keySource = "new";
     if (!voiceEnabled) widget.dataset.voice = "false";
     const services = ["chrono-llm-public", "llm-nyx"];
-    if (voiceEnabled) services.push("llm-openai");
+    const granted = openAI === "absent" ? services : [...services, "llm-openai"];
     let requests = 0;
     t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
       assert.equal(input.origin, officialRelay);
@@ -117,8 +119,9 @@ for (const voiceEnabled of [true, false]) {
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       return Response.json({ credential: "test-child", credential_id: "first", api_key: {
         id: "widget-key", owner_id: "me", scopes: "proxy", allow_all_services: false, allow_all_nodes: false,
-        allow_auto_connected_services: false, allowed_node_ids: [], allowed_service_ids: services,
-        effective_services: services.map(slug => ({ id: slug, slug, is_active: true })),
+        allow_auto_connected_services: false, allowed_node_ids: [], allowed_service_ids: granted,
+        effective_services: granted.map(slug => ({ id: slug, slug, is_active: slug !== "llm-openai" || openAI !== "inactive",
+          credential_missing: slug === "llm-openai" && openAI === "missing-credential" })),
       } });
     });
     document.body.append(widget);
@@ -134,7 +137,10 @@ for (const voiceEnabled of [true, false]) {
       assert.deepEqual(login.searchParams.get("services")!.split(",").sort(), services);
       await new Promise<void>(resolve => widget.addEventListener("nyx-ready", () => resolve(), { once: true }));
       const phone = view.querySelector<HTMLButtonElement>(".voice-toggle")!;
-      assert.equal(phone.hidden, !voiceEnabled);
+      const canCall = voiceEnabled && openAI === "available";
+      assert.equal(phone.hidden, !canCall);
+      assert.equal(view.querySelector<HTMLElement>(".voice-preference")!.hidden, !canCall);
+      assert.equal(view.querySelector("textarea")!.hidden, false);
       const input = view.querySelector("textarea")!;
       input.value = "hello"; input.dispatchEvent(new Event("input"));
       assert.equal(phone.hidden, true);
@@ -186,7 +192,7 @@ test("the default widget reuses its previous catalog voice grant for a temporary
     await new Promise(resolve => setTimeout(resolve, 0));
     const view = widget.shadowRoot!;
     const link = new URL(view.querySelector<HTMLAnchorElement>(".verify")!.href);
-    assert.deepEqual(link.searchParams.get("services")!.split(","), requested);
+    assert.deepEqual(link.searchParams.get("services")!.split(","), requested.filter(s => s !== "llm-openai"));
     await ready;
     assert.deepEqual(widget.access?.services, [...requested, "nyxbot-voice"].sort());
     view.querySelector<HTMLButtonElement>(".voice-toggle")!.click();
@@ -310,7 +316,7 @@ test("a missing default microphone returns to chat, and a later call can use a p
   const connection = NyxIDConnection.fromAgentKey("https://relay.test", "child");
   const service = { id: "openai", slug: "llm-openai", label: "OpenAI", active: true };
   t.mock.method(BrowserAuthorization.prototype, "restore", async () => ({
-    connection, credentialId: "child", access: { services: ["llm-nyx", "llm-openai"], managementUrl: "https://id.test/keys" },
+    connection, identity: { services: [service], scopes: ["proxy"] }, credentialId: "child", access: { services: ["llm-nyx", "llm-openai"], managementUrl: "https://id.test/keys" },
   }));
   t.mock.method(connection, "getAgentIdentity", async () => ({ services: [service], scopes: ["proxy"] }));
   const requestCall = t.mock.method(connection, "requestService", async () => new Response("v=0\r\n"));

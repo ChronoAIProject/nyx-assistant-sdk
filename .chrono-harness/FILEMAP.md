@@ -12,7 +12,7 @@
 | `src/index.ts` | 服务接口、上下文、i18n.ts、Zod 工具定义及处理函数 | 各宿主创建实例，订阅、发送、执行和恢复 | 取决于宿主处理函数 |
 | `src/nyx-chat.ts` | 连接、核心契约、i18n.ts、Responses SSE 和已保存响应 | Nyx 聊天适配器执行或续接一轮 | 每步一次请求，实际推理成本未知 |
 | `test/host.test.ts` | 核心与模拟服务 | Node 验证实例、权限、调用、恢复与宿主诊断语言 | 未知 |
-| `src/agent-identity.ts` | Agent Key self 响应 | `NyxIDConnection` 和授权流程解析当前 Key、精确服务连接和授权范围 | 每次身份读取一次响应解析 |
+| `src/agent-identity.ts` | Agent Key self 响应 | `NyxIDConnection` 和授权流程解析当前 Key、精确服务连接、语音服务可用性和授权范围 | 每次身份读取一次响应解析 |
 | `src/voice.ts` | Agent Key 身份、精确 Voice UserService、WebRTC SDP、控制 WebSocket 和 xAI PCM16 音频 | nyx-panel 等设备宿主发现固定 Bot、创建 Voice 会话、收发语音、发送心跳和控制 | 每次发现、选项、启动或控制一次服务请求，通话媒体成本未知 |
 | `test/nyx-chat.test.ts` | 核心、连接、适配器与模拟 HTTP | Node 验证线上的请求形状及结果关联 | 未知 |
 | `test/voice.test.ts` | Voice 身份选择、精确服务路由、模拟 HTTP 和控制 socket | Node 验证 Agent Key Voice 的服务绑定、启动、PCM 收发和控制契约 | 未知 |
@@ -36,7 +36,7 @@
 | `src/markdown.ts` | 已完成的回复、图片备用标签、i18n.ts、Marked GFM、DOMPurify 和浏览器 DOM | 挂件与自建网页创建可阅读的消息片段 | 每条最终回复渲染一次 |
 | `test/markdown.test.ts` | 渲染模块、jsdom 与代表性 Markdown | npm test 检查结构、内容、链接和本地化图片标签 | 未知 |
 | `src/widget-style.ts` | Shadow DOM、宿主 CSS 自定义属性 | 网页维护者调整挂件外观，用户在窄屏和键盘下操作 | 随浏览器包加载 |
-| `src/widget-auth.ts` | NyxID Agent Key 的设备授权和子凭据、Web Locks、授权存储和本地化错误 | 宿主和挂件按站点配置协调共享授权、失败时报告本地化错误、恢复当前标签页申请、核验交付范围、给出对应 Key 的管理链接并撤销子凭据 | 持久模式同配置一次进行一项授权操作 |
+| `src/widget-auth.ts` | NyxID Agent Key 的设备授权和子凭据、Web Locks、授权存储和本地化错误 | 宿主和挂件按站点配置协调共享授权、失败时报告本地化错误、恢复当前标签页申请、核验必需服务与可选 OpenAI 的交付范围、给出对应 Key 的管理链接并撤销子凭据 | 持久模式同配置一次进行一项授权操作 |
 | `browser/nyx-widget.js` | esbuild 打包挂件、样式和直接依赖 | 无构建静态网页按固定版本从 CDN 或自身站点加载 | 一个压缩脚本 |
 | `scripts/build-widget.mjs` | 浏览器入口、esbuild、依赖许可证 | 生成实际分发给静态网站的单文件脚本 | 一次本地打包 |
 | `test/authorization.test.ts` | 设备授权、有效服务、宿主身份、模拟 HTTP 和 Web Locks | Node 验证核验后的服务列表和权限管理链接、拒绝错误交付、复用原申请、并发连接共享可恢复和可撤销的子凭据 | 未知 |
