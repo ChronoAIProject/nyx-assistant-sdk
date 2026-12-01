@@ -9,6 +9,8 @@ import { renderAssistantMarkdown } from "./markdown.ts";
 import { WidgetVoice } from "./widget-voice.ts";
 import type { TourBriefings } from "./realtime-tour.ts";
 
+const voicePreferenceKey = "nyx-assistant:voice-enabled";
+
 type BrowserGrant = Awaited<ReturnType<BrowserAuthorization["connect"]>>;
 
 export class NyxAssistantElement extends HTMLElement {
@@ -120,6 +122,7 @@ export class NyxAssistantElement extends HTMLElement {
           <a class="verify" data-label="openApproval" hidden target="_blank" rel="noopener noreferrer"></a>
           <p class="connect-hint" data-label="hint"></p>
           <button class="connect" part="primary-action" type="button" data-label="connect"></button>
+          <label class="voice-preference" hidden><input type="checkbox" checked> <span data-label="enableVoice"></span></label>
           <form part="composer" hidden><textarea rows="1" part="input" data-aria="message" required></textarea>
             <button class="voice-toggle" type="button" part="voice-button" data-aria="voiceCall" aria-expanded="false"><span aria-hidden="true" class="wave"><i></i><i></i><i></i><i></i><i></i></span><span data-label="voiceCall"></span></button>
             <button class="send" part="primary-action send" type="submit" data-aria="send"><span class="send-label" data-label="send"></span><span class="send-icon" aria-hidden="true">↑</span></button></form>
@@ -129,6 +132,21 @@ export class NyxAssistantElement extends HTMLElement {
         </div>
       </section>`;
     this.#voice = new WidgetVoice(this.#el(".voice"), this.#el(".voice-toggle"), this.#el(".chat"), (key, value) => this.#text(key, value), () => this.#controls());
+    this.#voice.onMicrophoneError = key => {
+      const input = this.#el<HTMLTextAreaElement>("textarea");
+      if (input.hidden) return false;
+      void this.#voice.reset();
+      this.#showStatus(key);
+      if (!this.#el(".panel").hidden) input.focus();
+      return true;
+    };
+    const preference = this.#el<HTMLInputElement>(".voice-preference input");
+    preference.onchange = () => {
+      try { window.localStorage.setItem(voicePreferenceKey, String(preference.checked)); }
+      catch { /* The choice still applies to this widget. */ }
+      if (!preference.checked) void this.#voice.reset();
+      this.#controls();
+    };
     this.#renderLabels();
     this.#el(".launch").onclick = () => this.#open(this.#el(".panel").hidden);
     const prompts = this.#el<HTMLSlotElement>('slot[name="prompt"]');
@@ -181,6 +199,8 @@ export class NyxAssistantElement extends HTMLElement {
     return this.#root.querySelector<T>(selector)!;
   }
   connectedCallback() {
+    try { this.#el<HTMLInputElement>(".voice-preference input").checked = window.localStorage.getItem(voicePreferenceKey) !== "false"; }
+    catch { /* Keep the in-memory preference when storage is unavailable. */ }
     this.#renderLabels();
     this.#pageLanguage.observe(this.ownerDocument.documentElement, { attributes: true, attributeFilter: ["lang"] });
     window.addEventListener("languagechange", this.#languageChanged);
@@ -422,7 +442,10 @@ export class NyxAssistantElement extends HTMLElement {
       ["llm-openai", "nyxbot-voice"].includes(this.#grant.access.services[0]!);
     textarea.hidden = Boolean(voiceOnly);
     const hasDraft = !voiceOnly && Boolean(textarea.value.trim());
-    const offerVoice = this.voiceEnabled && !hasDraft && !this.#busy && !pending;
+    const allowCalls = this.voiceEnabled && this.#el<HTMLInputElement>(".voice-preference input").checked;
+    this.#el(".voice-preference").hidden = !this.voiceEnabled || !this.#host;
+    if (this.#voice.open && this.#status?.key.startsWith("microphone")) this.#showStatus();
+    const offerVoice = allowCalls && !hasDraft && !this.#busy && !pending;
     this.#el(".voice-toggle").hidden = !offerVoice;
     this.#el(".send").hidden = offerVoice;
     this.#el(".voice").hidden = !this.voiceEnabled || !this.#voice.open;
@@ -430,7 +453,7 @@ export class NyxAssistantElement extends HTMLElement {
     disconnect.hidden = !this.#grant && !waitingForApproval;
     disconnect.disabled = this.#revoking;
     disconnect.textContent = this.#text(waitingForApproval ? "cancelApproval" : "disconnect");
-    this.#el("form").hidden = !this.#host || this.#voice.open;
+    this.#el("form").hidden = !this.#host || this.#voice.open || Boolean(voiceOnly && !allowCalls);
     this.#el(".panel").toggleAttribute("data-connected", Boolean(this.#host));
     this.#el(".starters").hidden = !!voiceOnly || !this.#host || this.#voice.open || this.#busy || pending ||
       this.#el(".chat").childElementCount > 0 ||
