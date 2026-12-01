@@ -215,7 +215,8 @@ textarea {
   textarea:not(:placeholder-shown) { field-sizing: content; height: auto; }
 }
 textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
-.send, .connect, .resume { min-height: 32px; padding: .3em .85em; }
+.connect-options { display: flex; flex-wrap: wrap; gap: .5em; }
+.send, .connect, .connect-voice, .resume { min-height: 32px; padding: .3em .85em; }
 .send, .connect {
   background: var(--nyx-action-surface, var(--_nyx-accent));
   color: var(--nyx-accent-text, white);
@@ -268,6 +269,11 @@ textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
 :host([appearance="console"]) .send { align-self: center; padding: 0; width: 30px; min-height: 30px; border-radius: 50%; }
 :host([appearance="console"]) .send-label { display: none; }
 :host([appearance="console"]) .send-icon { display: inline; font: 600 1.1rem/1 system-ui; }
+:host([appearance="console"]) form[data-text-only] { border: 1px solid var(--_nyx-line); padding: 3px; }
+:host([appearance="console"]) form[data-text-only]:focus-within { border-color: var(--_nyx-accent); }
+:host([appearance="console"]) form[data-text-only] .send { width: auto; padding-inline: .75em; border-radius: var(--_nyx-corner); }
+:host([appearance="console"]) form[data-text-only] .send-label { display: inline; }
+:host([appearance="console"]) form[data-text-only] .send-icon { display: none; }
 :host([appearance="console"]) ::slotted(button[slot="prompt"]) { border: 0; border-inline-start: 2px solid var(--_nyx-line); border-radius: 0; font-size: .89em; }
 :host([appearance="console"]) ::slotted(button[slot="prompt"]:hover) { color: var(--_nyx-accent); border-color: var(--_nyx-accent); }
 :host([layout="embedded"]) { position: relative; inset: auto; z-index: auto; display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }

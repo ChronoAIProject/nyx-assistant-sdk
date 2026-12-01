@@ -18,11 +18,12 @@ for (const [id, key] of [["text-instructions", "textInstructions"], ["voice-inst
   field.addEventListener("input", () => { widget.dataset[key] = field.value; });
 }
 const connect = document.querySelector<HTMLButtonElement>("#connect-nyxid")!;
+const connectVoice = document.querySelector<HTMLButtonElement>("#connect-voice")!;
 const manage = document.querySelector<HTMLAnchorElement>("#manage-key")!;
 const services = document.querySelector<HTMLElement>("#key-services")!;
 function renderAccess() {
   const access = widget.access;
-  connect.hidden = Boolean(access);
+  connect.hidden = connectVoice.hidden = Boolean(access);
   manage.hidden = services.hidden = !access;
   if (access) manage.href = access.managementUrl;
   else manage.removeAttribute("href");
@@ -30,8 +31,9 @@ function renderAccess() {
 }
 widget.addEventListener("nyx-state", renderAccess);
 customElements.whenDefined("nyx-assistant").then(() => {
-  connect.disabled = false;
-  connect.onclick = () => widget.connect();
+  connect.disabled = connectVoice.disabled = false;
+  connect.onclick = () => widget.connect("text");
+  connectVoice.onclick = () => widget.connect("voice");
   renderAccess();
 });
 widget.addEventListener("nyx-ready", (event) => {

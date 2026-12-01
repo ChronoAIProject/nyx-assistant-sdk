@@ -13,6 +13,7 @@ import type { TourBriefings } from "./realtime-tour.ts";
 
 const voicePreferenceKey = "nyx-assistant:voice-enabled";
 
+type ChatMode = "text" | "voice";
 type BrowserGrant = Awaited<ReturnType<BrowserAuthorization["connect"]>>;
 
 export class NyxAssistantElement extends HTMLElement {
@@ -93,6 +94,7 @@ export class NyxAssistantElement extends HTMLElement {
     this.#el<HTMLTextAreaElement>("textarea").placeholder = this.#text("placeholder");
     this.#el(".disconnect").textContent = this.#text(this.#login?.restoreOnly === false ? "cancelApproval" : "disconnect");
     if (this.access) this.#el(".access p").textContent = this.access.services.join(this.#text("separator"));
+    this.#el(".connect").textContent = this.#text(this.#optionalOpenAI ? "textChat" : "connect");
     this.#renderStatus();
     this.#voice.localize();
   }
@@ -129,7 +131,10 @@ export class NyxAssistantElement extends HTMLElement {
         <div class="controls"><p class="status" role="status"></p>
           <a class="verify" data-label="openApproval" hidden target="_blank" rel="noopener noreferrer"></a>
           <p class="connect-hint" data-label="hint"></p>
-          <button class="connect" part="primary-action" type="button" data-label="connect"></button>
+          <div class="connect-options">
+            <button class="connect" part="primary-action" type="button"></button>
+            <button class="connect-voice" part="secondary-action" type="button" data-label="chatWithVoice" hidden></button>
+          </div>
           <label class="voice-preference" hidden><input type="checkbox" checked> <span data-label="enableVoice"></span></label>
           <form part="composer" hidden><textarea rows="1" part="input" data-aria="message" required></textarea>
             <button class="voice-toggle" type="button" part="voice-button" data-aria="voiceCall" aria-expanded="false"><span aria-hidden="true" class="wave"><i></i><i></i><i></i><i></i><i></i></span><span data-label="voiceCall"></span></button>
@@ -175,14 +180,14 @@ export class NyxAssistantElement extends HTMLElement {
       input.focus();
     });
     this.#el(".close").onclick = () => this.#open(false);
-    this.#el(".connect").onclick = () => {
-      void this.#connect();
-    };
+    this.#el(".connect").onclick = () => this.connect("text");
+    this.#el(".connect-voice").onclick = () => this.connect("voice");
     this.#el(".disconnect").onclick = () => {
       void this.#disconnect();
     };
     this.#el("form").onsubmit = (e) => {
       e.preventDefault();
+      this.#el("textarea").focus();
       void this.#send(false);
     };
     this.#el(".resume").onclick = () => {
@@ -375,7 +380,7 @@ export class NyxAssistantElement extends HTMLElement {
   get #optionalOpenAI() {
     return this.voiceEnabled && this.#voiceService === "llm-openai" && !this.#baseServices.includes("llm-openai");
   }
-  #createFlow() {
+  #createFlow(mode?: ChatMode) {
     let storage: Storage | undefined;
     let credentialStorage: Storage | null | undefined;
     if (this.dataset.storage === "local") credentialStorage = localStorage;
@@ -383,34 +388,32 @@ export class NyxAssistantElement extends HTMLElement {
     try { storage = sessionStorage; } catch { /* Storage is optional for this visit. */ }
     const voiceService = this.#voiceService;
     const services = voiceService === "auto" ? "@key" : this.#baseServices.filter(s => s !== "nyxbot-voice");
-    const optionalOpenAI = this.#optionalOpenAI;
-    if (services !== "@key" && this.voiceEnabled && !optionalOpenAI) services.push(voiceService);
+    const optionalOpenAI = this.#optionalOpenAI && mode !== "text";
+    if (services !== "@key" && this.voiceEnabled && !this.#optionalOpenAI) services.push(voiceService);
     return new BrowserAuthorization({
       language: this.#locale,
       base: this.dataset.nyxid, verificationOrigin: this.dataset.verificationOrigin,
-      services, optionalOpenAI, storage, credentialStorage,
-      acceptLegacyVoiceCatalog: this.voiceEnabled && this.dataset.services === undefined,
-      previousGrant: this.previousGrant,
+      services, optionalOpenAI, preselectOpenAI: mode === "voice", storage, credentialStorage,
+      acceptLegacyVoiceCatalog: optionalOpenAI && this.dataset.services === undefined,
+      previousGrant: this.#optionalOpenAI && mode === "text" ? undefined : this.previousGrant,
       ownerId: this.dataset.ownerId, ownerType: this.dataset.ownerId ? "personal" : undefined,
       catalogServices: this.dataset.catalogServices?.split(","),
       clientLabel: location.hostname,
       keySource: (this.dataset.keySource ?? (services === "@key" ? "existing" : "new")) === "new" ? "new" : "existing",
     });
   }
-  /** Open the widget and start or resume its NyxID connection. */
-  connect() {
+  /** Open the connection choices, or start the mode the visitor selected. */
+  connect(mode?: ChatMode) {
     this.#open(true);
-    void this.#connect();
+    if (this.#optionalOpenAI && !mode) return;
+    void this.#connect(false, this.#optionalOpenAI ? mode : undefined);
   }
-  async #connect(restoreOnly = false) {
-    if (this.#login) {
-      if (!restoreOnly && this.#login.restoreOnly) {
-        this.#login.restoreOnly = false;
-        this.#controls();
-      }
-      return;
-    }
+  async #connect(restoreOnly = false, mode?: ChatMode) {
     if (this.#host || this.#grant) return;
+    if (this.#login) {
+      if (restoreOnly || !this.#login.restoreOnly) return;
+      this.#login.controller.abort();
+    }
     const controller = new AbortController();
     const login = { controller, restoreOnly };
     const { signal } = controller;
@@ -418,14 +421,25 @@ export class NyxAssistantElement extends HTMLElement {
     this.#controls();
     this.#showStatus("connecting");
     try {
-      const flow = this.#authorization ??= this.#createFlow();
+      let flow = this.#createFlow(mode);
+      let modeKey: string | undefined;
+      if (this.#optionalOpenAI) {
+        const text = mode === "text" ? flow : this.#createFlow("text");
+        modeKey = text.credentialStorageKey + ":mode";
+        if (restoreOnly && text.hasSavedGrant) {
+          let preferText = !flow.hasSavedGrant;
+          try { preferText ||= sessionStorage.getItem(modeKey) === "text"; } catch { /* Tab storage is optional. */ }
+          if (preferText) flow = text;
+        }
+      }
+      this.#authorization = flow;
       let grant = restoreOnly ? await flow.restore(signal) : undefined;
       if (!grant && !login.restoreOnly && !signal.aborted) grant = await flow.connect(signal,
         (url, code) => {
           const link = this.#el<HTMLAnchorElement>(".verify");
           link.href = url.href;
           link.hidden = false;
-          this.#showStatus(this.#optionalOpenAI ? "verifyCodeOptionalVoice" : "verifyCode", code);
+          this.#showStatus("verifyCode", code);
           this.#controls();
         },
       );
@@ -437,8 +451,12 @@ export class NyxAssistantElement extends HTMLElement {
         this.#showStatus();
         return;
       }
+      if (mode && modeKey && flow.persistent) {
+        try { sessionStorage.setItem(modeKey, mode); } catch { /* The current connection still owns the mode. */ }
+      }
       const session = this.dataset.session && new WidgetSession(this.dataset.session, flow.credentialStorageKey, grant.credentialId);
       this.#bind(grant.connection, grant, session || undefined);
+      if (mode === "voice" && !this.#canOfferVoice) this.#showStatus("voiceUnavailableChat");
       if (session && session.state.pending) {
         this.dispatchEvent(new Event("nyx-recovery"));
         if (session.state.pending.id) void this.#recover();
@@ -487,7 +505,11 @@ export class NyxAssistantElement extends HTMLElement {
     const pending = Boolean(this.#host?.pendingRequestId || this.#session?.state.pending);
     const waitingForApproval = this.#login?.restoreOnly === false;
     const disconnect = this.#el<HTMLButtonElement>(".disconnect");
-    this.#el(".connect").hidden = Boolean(this.#host || this.#login || this.#grant);
+    const hideConnect = Boolean(this.#host || this.#login || this.#grant);
+    this.#el(".connect-options").hidden = hideConnect;
+    this.#el(".connect").hidden = hideConnect;
+    this.#el(".connect").textContent = this.#text(this.#optionalOpenAI ? "textChat" : "connect");
+    this.#el(".connect-voice").hidden = hideConnect || !this.#optionalOpenAI;
     const textarea = this.#el<HTMLTextAreaElement>("textarea");
     const voiceOnly = this.voiceEnabled && this.#grant?.access.services.length === 1 &&
       ["llm-openai", "nyxbot-voice"].includes(this.#grant.access.services[0]!);
@@ -506,12 +528,13 @@ export class NyxAssistantElement extends HTMLElement {
     disconnect.hidden = !this.#grant && !waitingForApproval;
     disconnect.disabled = this.#revoking;
     disconnect.textContent = this.#text(waitingForApproval ? "cancelApproval" : "disconnect");
+    this.#el("form").toggleAttribute("data-text-only", !allowCalls && !voiceOnly);
     this.#el("form").hidden = !this.#host || this.#voice.open || Boolean(voiceOnly && !allowCalls);
     this.#el(".panel").toggleAttribute("data-connected", Boolean(this.#host));
     this.#el(".starters").hidden = !!voiceOnly || !this.#host || this.#voice.open || this.#busy || pending ||
       this.#el(".chat").childElementCount > 0 ||
       !this.#el<HTMLSlotElement>('slot[name="prompt"]').assignedElements().length;
-    this.#el<HTMLButtonElement>(".send").disabled = this.#busy || pending;
+    this.#el<HTMLButtonElement>(".send").disabled = !hasDraft || this.#busy || pending;
     this.#el(".resume").hidden = this.#busy || !(this.#host?.pendingRequestId || this.#session?.state.pending?.id);
     this.#el(".reset").hidden = this.#busy || !this.#session?.state.messages.length;
   }
