@@ -32,6 +32,8 @@ export interface BrowserAuthorizationOptions {
   services: readonly string[] | "@key";
   /** Accept OpenAI for voice when the user adds it to the required services in NyxID. */
   optionalOpenAI?: boolean;
+  /** Preselect optional OpenAI on the approval page after the visitor chooses voice. */
+  preselectOpenAI?: boolean;
   /** Allow the single generic Bot Voice catalog connection on older default widget keys. */
   acceptLegacyVoiceCatalog?: boolean;
   keySource?: "existing" | "new";
@@ -267,9 +269,11 @@ export class BrowserAuthorization {
       this.cancel();
       throw this.#error("invalidApprovalUrl");
     }
+    const requested = this.#services !== "@key" && this.#options.optionalOpenAI && this.#options.preselectOpenAI
+      ? [...new Set([...this.#services, "llm-openai"])].sort() : this.#services;
     url.search = new URLSearchParams({
       user_code: pending.user_code, login_type: "agent", key_source: this.#options.keySource ?? "existing",
-      ...(this.#services === "@key" ? {} : { permissions: "proxy", services: this.#services.join(",") }),
+      ...(requested === "@key" ? {} : { permissions: "proxy", services: requested.join(",") }),
     }).toString();
     active.throwIfAborted();
     const store = this.#options.storage;
