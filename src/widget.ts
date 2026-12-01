@@ -7,6 +7,7 @@ import { widgetStyle } from "./widget-style.ts";
 import { renderAssistantMarkdown } from "./markdown.ts";
 
 import { WidgetVoice } from "./widget-voice.ts";
+import { openMicrophone } from "./widget-call.ts";
 import type { TourBriefings } from "./realtime-tour.ts";
 
 const voicePreferenceKey = "nyx-assistant:voice-enabled";
@@ -16,6 +17,7 @@ type BrowserGrant = Awaited<ReturnType<BrowserAuthorization["connect"]>>;
 export class NyxAssistantElement extends HTMLElement {
   #root = this.attachShadow({ mode: "open" });
   #voice: WidgetVoice;
+  #microphoneCheck?: AbortController;
   #host?: AssistantHost;
   #login?: { controller: AbortController; restoreOnly: boolean };
   #grant?: BrowserGrant;
@@ -101,7 +103,10 @@ export class NyxAssistantElement extends HTMLElement {
         this.#authorization = undefined;
         if (this.isConnected && this.dataset.storage !== "memory") void this.#connect(true);
       }
-      if (!this.voiceEnabled) void this.#voice.reset();
+      if (!this.voiceEnabled) {
+        this.#microphoneCheck?.abort();
+        void this.#voice.reset();
+      }
       this.#controls();
     } else this.#renderLabels();
   }
@@ -144,7 +149,11 @@ export class NyxAssistantElement extends HTMLElement {
     preference.onchange = () => {
       try { window.localStorage.setItem(voicePreferenceKey, String(preference.checked)); }
       catch { /* The choice still applies to this widget. */ }
-      if (!preference.checked) void this.#voice.reset();
+      if (preference.checked) void this.#checkMicrophone();
+      else {
+        this.#microphoneCheck?.abort();
+        void this.#voice.reset();
+      }
       this.#controls();
     };
     this.#renderLabels();
@@ -197,6 +206,22 @@ export class NyxAssistantElement extends HTMLElement {
   }
   #el<T extends HTMLElement = HTMLElement>(selector: string): T {
     return this.#root.querySelector<T>(selector)!;
+  }
+  async #checkMicrophone() {
+    this.#microphoneCheck?.abort();
+    const check = this.#microphoneCheck = new AbortController();
+    try {
+      const stream = await openMicrophone(check.signal);
+      stream.getTracks().forEach(track => track.stop());
+      if (this.#status?.key.startsWith("microphone")) this.#showStatus();
+    } catch (error) {
+      if (!check.signal.aborted) this.#showError(error, "microphoneUnavailable");
+    } finally {
+      if (this.#microphoneCheck === check) {
+        this.#microphoneCheck = undefined;
+        this.#controls();
+      }
+    }
   }
   connectedCallback() {
     try { this.#el<HTMLInputElement>(".voice-preference input").checked = window.localStorage.getItem(voicePreferenceKey) !== "false"; }
@@ -252,6 +277,7 @@ export class NyxAssistantElement extends HTMLElement {
     });
   }
   #clearView() {
+    this.#microphoneCheck?.abort();
     const released = this.#voice.setConnection();
     this.#recovery?.abort();
     this.#session = undefined;
@@ -443,6 +469,7 @@ export class NyxAssistantElement extends HTMLElement {
     textarea.hidden = Boolean(voiceOnly);
     const hasDraft = !voiceOnly && Boolean(textarea.value.trim());
     const allowCalls = this.voiceEnabled && this.#el<HTMLInputElement>(".voice-preference input").checked;
+    this.#el<HTMLButtonElement>(".voice-toggle").disabled = !!this.#microphoneCheck && !this.#microphoneCheck.signal.aborted;
     this.#el(".voice-preference").hidden = !this.voiceEnabled || !this.#host;
     if (this.#voice.open && this.#status?.key.startsWith("microphone")) this.#showStatus();
     const offerVoice = allowCalls && !hasDraft && !this.#busy && !pending;
