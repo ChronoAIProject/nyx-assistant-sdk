@@ -92,7 +92,6 @@ export class NyxAssistantElement extends HTMLElement {
       el.setAttribute("aria-label", this.#text(el.dataset.aria as MessageKey));
     }
     this.#el<HTMLTextAreaElement>("textarea").placeholder = this.#text("placeholder");
-    this.#el(".disconnect").textContent = this.#text(this.#login?.restoreOnly === false ? "cancelApproval" : "disconnect");
     if (this.access) this.#el(".access p").textContent = this.access.services.join(this.#text("separator"));
     this.#el(".connect").textContent = this.#text(this.#optionalOpenAI ? "textChat" : "connect");
     this.#renderStatus();
@@ -122,10 +121,15 @@ export class NyxAssistantElement extends HTMLElement {
     this.#root.innerHTML = `<style>${widgetStyle}</style>
       <button class="launch" part="launcher" type="button" aria-expanded="false" aria-controls="panel"><span class="bubble" part="launcher-icon" aria-hidden="true"></span><span class="launch-label" data-label="title"></span></button>
       <section hidden id="panel" class="panel" part="panel" role="dialog" aria-labelledby="title">
-        <header part="header"><h2 id="title"><span class="identity" aria-hidden="true"></span><span class="title-label" data-label="title"></span></h2><button class="disconnect" part="secondary-action" type="button" hidden></button>
+        <header part="header"><h2 id="title"><span class="identity" aria-hidden="true"></span><span class="title-label" data-label="title"></span></h2>
+          <button class="cancel" part="secondary-action" type="button" data-label="cancelApproval" hidden></button>
+          <button class="settings-toggle" part="settings-button" type="button" aria-expanded="false" aria-controls="settings" hidden><span data-label="settings"></span></button>
           <button class="close" part="close" type="button" data-aria="close">×</button></header>
-        <details class="access" hidden><summary data-label="services"></summary>
-          <p></p><a target="_blank" rel="noopener noreferrer" data-label="manage"></a></details>
+        <div id="settings" class="settings" part="settings" hidden>
+          <label class="voice-preference" hidden><span data-label="enableVoice"></span><input type="checkbox" checked></label>
+          <div class="access" hidden><strong data-label="services"></strong><p></p><a target="_blank" rel="noopener noreferrer" data-label="manage"></a></div>
+          <button class="disconnect" part="secondary-action" type="button" data-label="disconnect" hidden></button>
+        </div>
         <div class="chat" role="log" data-aria="chat" aria-live="polite"></div>
         <div class="starters" hidden><slot name="prompt"></slot></div>
         <div class="controls"><p class="status" role="status"></p>
@@ -135,10 +139,9 @@ export class NyxAssistantElement extends HTMLElement {
             <button class="connect" part="primary-action" type="button"></button>
             <button class="connect-voice" part="secondary-action" type="button" data-label="chatWithVoice" hidden></button>
           </div>
-          <label class="voice-preference" hidden><input type="checkbox" checked> <span data-label="enableVoice"></span></label>
           <form part="composer" hidden><textarea rows="1" part="input" data-aria="message" required></textarea>
             <button class="voice-toggle" type="button" part="voice-button" data-aria="voiceCall" aria-expanded="false"><span aria-hidden="true" class="wave"><i></i><i></i><i></i><i></i><i></i></span><span data-label="voiceCall"></span></button>
-            <button class="send" part="primary-action send" type="submit" data-aria="send"><span class="send-label" data-label="send"></span><span class="send-icon" aria-hidden="true">↑</span></button></form>
+            <button class="send" part="primary-action send" type="submit" data-aria="send"><span class="send-label" data-label="send"></span></button></form>
           <div class="voice" hidden></div>
           <button class="resume" hidden type="button" data-label="resume"></button>
           <button class="reset" hidden type="button" data-label="reset"></button>
@@ -182,6 +185,8 @@ export class NyxAssistantElement extends HTMLElement {
     this.#el(".close").onclick = () => this.#open(false);
     this.#el(".connect").onclick = () => this.connect("text");
     this.#el(".connect-voice").onclick = () => this.connect("voice");
+    this.#el(".settings-toggle").onclick = () => this.#setSettings(this.#el(".settings").hidden);
+    this.#el(".cancel").onclick = () => void this.#disconnect();
     this.#el(".disconnect").onclick = () => {
       void this.#disconnect();
     };
@@ -210,7 +215,11 @@ export class NyxAssistantElement extends HTMLElement {
       }
     };
     this.#el(".panel").onkeydown = (e) => {
-      if (e.key === "Escape" && this.getAttribute("layout") !== "embedded") this.#open(false);
+      if (e.key !== "Escape") return;
+      if (!this.#el(".settings").hidden) {
+        this.#setSettings(false);
+        this.#el(".settings-toggle").focus();
+      } else if (this.getAttribute("layout") !== "embedded") this.#open(false);
     };
   }
   #el<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -298,9 +307,8 @@ export class NyxAssistantElement extends HTMLElement {
     this.#host?.dispose();
     this.#host = undefined;
     this.#busy = false;
-    const access = this.#el<HTMLDetailsElement>(".access");
-    access.hidden = true;
-    access.open = false;
+    this.#setSettings(false);
+    this.#el(".access").hidden = true;
     this.#el(".access p").textContent = "";
     this.#el(".access a").removeAttribute("href");
     this.#el(".chat").replaceChildren();
@@ -498,6 +506,7 @@ export class NyxAssistantElement extends HTMLElement {
     if (!failed) this.#grant = undefined;
     this.#showStatus(failed ? "revokeFailed" : undefined);
     this.#controls();
+    if (failed) this.#setSettings(true);
     if (!this.#el(".panel").hidden) this.#el(failed ? ".disconnect" : ".connect").focus();
   }
   #controls() {
@@ -525,10 +534,12 @@ export class NyxAssistantElement extends HTMLElement {
     this.#el(".send").hidden = offerVoice;
     this.#el(".voice").hidden = !this.voiceEnabled || !this.#voice.open;
     this.#el(".connect-hint").hidden = this.#el(".connect").hidden;
-    disconnect.hidden = !this.#grant && !waitingForApproval;
+    this.#el(".cancel").hidden = !waitingForApproval;
+    const hasSettings = !!this.#grant || canOfferVoice;
+    this.#el(".settings-toggle").hidden = !hasSettings;
+    if (!hasSettings) this.#setSettings(false);
+    disconnect.hidden = !this.#grant;
     disconnect.disabled = this.#revoking;
-    disconnect.textContent = this.#text(waitingForApproval ? "cancelApproval" : "disconnect");
-    this.#el("form").toggleAttribute("data-text-only", !allowCalls && !voiceOnly);
     this.#el("form").hidden = !this.#host || this.#voice.open || Boolean(voiceOnly && !allowCalls);
     this.#el(".panel").toggleAttribute("data-connected", Boolean(this.#host));
     this.#el(".starters").hidden = !!voiceOnly || !this.#host || this.#voice.open || this.#busy || pending ||
@@ -541,7 +552,12 @@ export class NyxAssistantElement extends HTMLElement {
   #saveView() {
     this.#session?.saveView(!this.#el(".panel").hidden, this.#el<HTMLTextAreaElement>("textarea").value);
   }
+  #setSettings(open: boolean) {
+    this.#el(".settings").hidden = !open;
+    this.#el(".settings-toggle").setAttribute("aria-expanded", String(open));
+  }
   #setOpen(open: boolean) {
+    if (!open) this.#setSettings(false);
     this.#el(".panel").hidden = !open;
     const launch = this.#el(".launch");
     launch.hidden = open && this.getAttribute("layout") !== "anchored";
@@ -554,7 +570,7 @@ export class NyxAssistantElement extends HTMLElement {
     let focus = ".connect";
     if (this.#host) focus = this.#el("textarea").hidden ? ".voice-toggle" : "textarea";
     else if (this.#login || this.#revoking) focus = ".close";
-    else if (this.#grant) focus = ".disconnect";
+    else if (this.#grant) focus = ".settings-toggle";
     this.#el(open ? focus : ".launch").focus();
   }
   #message(text: string, isUser: boolean) {
