@@ -11,6 +11,8 @@ import { WidgetVoice } from "./widget-voice.ts";
 import { openMicrophone } from "./widget-call.ts";
 import type { TourBriefings } from "./realtime-tour.ts";
 
+import { createPageGuide, guideInstructions } from "./page-guide.ts";
+
 const voicePreferenceKey = "nyx-assistant:voice-enabled";
 
 type ChatMode = "text" | "voice";
@@ -32,10 +34,8 @@ export class NyxAssistantElement extends HTMLElement {
   #requestedOpen?: boolean;
   #connection?: NyxIDConnection;
   #recovery?: AbortController;
-  context: () => Json = () => ({
-    title: this.ownerDocument.title,
-    language: this.lang || this.ownerDocument.documentElement.lang || this.#locale,
-  });
+  #guide?: ReturnType<typeof createPageGuide>;
+  declare context: () => Json;
   declare instructions?: string;
   declare textInstructions?: string;
   declare voiceInstructions?: string;
@@ -43,7 +43,7 @@ export class NyxAssistantElement extends HTMLElement {
   #instructions(mode: "text" | "voice") {
     const specific = mode === "text" ? this.textInstructions ?? this.dataset.textInstructions :
       this.voiceInstructions ?? this.dataset.voiceInstructions;
-    return [this.instructions ?? this.dataset.instructions, specific].filter(Boolean).join("\n");
+    return [this.#guide && guideInstructions, this.instructions ?? this.dataset.instructions, specific].filter(Boolean).join("\n");
   }
   previousGrant?: () => PreviousGrant | undefined;
   get busy() { return this.#busy; }
@@ -117,6 +117,11 @@ export class NyxAssistantElement extends HTMLElement {
 
   constructor() {
     super();
+    // An application may supply context before the browser upgrades this custom element.
+    this.context ??= () => this.#guide?.context() ?? ({
+      title: this.ownerDocument.title,
+      language: this.lang || this.ownerDocument.documentElement.lang || this.#locale,
+    });
     // Only the static widget shell is assigned here.
     this.#root.innerHTML = `<style>${widgetStyle}</style>
       <button class="launch" part="launcher" type="button" aria-expanded="false" aria-controls="panel"><span class="bubble" part="launcher-icon" aria-hidden="true"></span><span class="launch-label" data-label="title"></span></button>
@@ -306,6 +311,7 @@ export class NyxAssistantElement extends HTMLElement {
     this.#login = undefined;
     this.#host?.dispose();
     this.#host = undefined;
+    this.#guide = undefined;
     this.#busy = false;
     this.#setSettings(false);
     this.#el(".access").hidden = true;
@@ -344,6 +350,8 @@ export class NyxAssistantElement extends HTMLElement {
     for (const message of session?.state.messages ?? []) this.#message(message.text, message.user);
     host.language = this.#locale;
     this.#host = host;
+    const pageGuide = this.hasAttribute("data-page-guide") && this.dataset.pageGuide !== "false";
+    if (pageGuide) this.#guide = createPageGuide(this.ownerDocument, host);
     this.#grant = grant;
     this.#voiceIdentity = grant?.identity;
     if (!grant && connection.hasAgentKey) {
@@ -355,9 +363,11 @@ export class NyxAssistantElement extends HTMLElement {
       }).catch(() => { /* Text remains available when the bound key cannot be verified. */ });
     }
     this.#voice.setConnection(connection, grant?.access.managementUrl, grant ? this.#voiceService : "auto",
-      { host, name: this.dataset.voiceName?.trim(), captureAfter: this.dataset.voiceScreenshotAfter, guidedTour: this.dataset.voiceTour === "true",
-        tourBriefings: signal => this.tourBriefings?.(signal) ?? (() => undefined),
-        screenshots: this.dataset.voiceScreenshot === "true", instructions: () => this.#instructions("voice"), model: () => this.dataset.voiceModel });
+      { host, name: this.dataset.voiceName?.trim(), captureAfter: this.dataset.voiceScreenshotAfter ?? (pageGuide ? "show_scene" : undefined),
+        guidedTour: this.dataset.voiceTour === undefined ? pageGuide : this.dataset.voiceTour === "true",
+        tourBriefings: signal => (this.tourBriefings ?? this.#guide?.briefings)?.(signal) ?? (() => undefined),
+        screenshots: this.dataset.voiceScreenshot === undefined ? pageGuide : this.dataset.voiceScreenshot === "true",
+        instructions: () => this.#instructions("voice"), model: () => this.dataset.voiceModel });
     if (grant) {
       this.#el(".access p").textContent = grant.access.services.join(this.#text("separator"));
       this.#el<HTMLAnchorElement>(".access a").href = grant.access.managementUrl;
