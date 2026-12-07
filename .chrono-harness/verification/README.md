@@ -1,3 +1,3 @@
 # 首次安装
 
-在本仓根目录运行 `mise run harness-setup` 安装所选工具并绑定本仓。首次安装脚本由绿色模板发布，安装结果由发布方和专用验收仓验证。工具选择和本仓检查入口见[使用说明](../USAGE.md)。
+在本仓根目录运行 `mise run harness-setup` 安装所选工具并绑定本仓。首次安装脚本由绿色模板发布，安装结果由发布方和专用验收仓验证。工具选择和本仓检查入口见[使用说明](../USAGE.md)。 [上游正式模板 v0.1.17](https://github.com/chrono-harness/chrono-harness-template/releases/tag/v0.1.17)
