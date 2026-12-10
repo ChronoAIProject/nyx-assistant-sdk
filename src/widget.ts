@@ -71,7 +71,11 @@ export class NyxAssistantElement extends HTMLElement {
   }
   #renderStatus() {
     const status = this.#status;
-    this.#el(".status").textContent = status
+    const code = status?.key === "verifyCode";
+    this.#el(".approval").hidden = !code;
+    this.#el(".verify-code").textContent = code ? this.#text("verifyCode", status.value) : "";
+    if (!code) this.#el(".verify").removeAttribute("href");
+    this.#el(".status").textContent = status && !code
       ? [this.#text(status.key, status.value), status.diagnostic].filter(Boolean).join(" ")
       : "";
   }
@@ -138,7 +142,9 @@ export class NyxAssistantElement extends HTMLElement {
         <div class="chat" role="log" data-aria="chat" aria-live="polite"></div>
         <div class="starters" hidden><slot name="prompt"></slot></div>
         <div class="controls"><p class="status" role="status"></p>
-          <a class="verify" data-label="openApproval" hidden target="_blank" rel="noopener noreferrer"></a>
+          <div class="approval" aria-live="polite" hidden><p data-label="approvalPurpose"></p>
+            <ol><li><a class="verify" data-label="openApproval" target="_blank" rel="noopener noreferrer"></a></li>
+              <li class="verify-code"></li><li data-label="approvalReturn"></li></ol></div>
           <p class="connect-hint" data-label="hint"></p>
           <div class="connect-options">
             <button class="connect" part="primary-action" type="button"></button>
@@ -320,7 +326,6 @@ export class NyxAssistantElement extends HTMLElement {
     this.#el(".chat").replaceChildren();
     this.#el<HTMLTextAreaElement>("textarea").value = "";
     this.#showStatus();
-    this.#el(".verify").hidden = true;
     this.#controls();
     return released;
   }
@@ -414,6 +419,7 @@ export class NyxAssistantElement extends HTMLElement {
       services, optionalOpenAI, preselectOpenAI: mode === "voice", storage, credentialStorage,
       acceptLegacyVoiceCatalog: optionalOpenAI && this.dataset.services === undefined,
       previousGrant: this.#optionalOpenAI && mode === "text" ? undefined : this.previousGrant,
+      storageScope: this.dataset.storageScope,
       ownerId: this.dataset.ownerId, ownerType: this.dataset.ownerId ? "personal" : undefined,
       catalogServices: this.dataset.catalogServices?.split(","),
       clientLabel: location.hostname,
@@ -456,7 +462,6 @@ export class NyxAssistantElement extends HTMLElement {
         (url, code) => {
           const link = this.#el<HTMLAnchorElement>(".verify");
           link.href = url.href;
-          link.hidden = false;
           this.#showStatus("verifyCode", code);
           this.#controls();
         },
@@ -487,7 +492,6 @@ export class NyxAssistantElement extends HTMLElement {
     } finally {
       if (this.#login === login) {
         this.#login = undefined;
-        this.#el(".verify").hidden = true;
         this.#controls();
       }
     }

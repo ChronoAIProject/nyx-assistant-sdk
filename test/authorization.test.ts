@@ -279,3 +279,41 @@ test("browser defaults restore a saved grant, while memory mode and unavailable 
   assert.equal(await new BrowserAuthorization(options).restore(signal), undefined);
   assert.equal(lookups, 1);
 });
+
+test("a guest storage scope isolates grants and pending approvals from old unbound widgets", () => {
+  const tab = storage();
+  const local = storage();
+  const options = { services: ["llm-nyx"], storage: tab, credentialStorage: local, clientLabel: "Test" };
+  const legacy = new BrowserAuthorization(options);
+  const guest = new BrowserAuthorization({ ...options, storageScope: "guest" });
+  const signed = new BrowserAuthorization({ ...options, ownerId: "me", ownerType: "personal" });
+  assert.equal(new Set([legacy, guest, signed].map(flow => flow.credentialStorageKey)).size, 3);
+  local.setItem(legacy.credentialStorageKey, "old-child");
+  assert.equal(guest.hasSavedGrant, false);
+  assert.equal(signed.hasSavedGrant, false);
+  const pendingKey = legacy.credentialStorageKey.replace(":grant:", ":pending:");
+  tab.setItem(pendingKey, "existing pending approval");
+  guest.cancel();
+  assert.equal(tab.getItem(pendingKey), "existing pending approval");
+});
+
+test("expiry releases the pending request and the visitor can request a new code", async t => {
+  const tab = storage();
+  const flow = new BrowserAuthorization({ services: ["llm-nyx"], storage: tab, credentialStorage: null, clientLabel: "Test" });
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url: URL) => {
+    if (url.pathname.endsWith("/request")) {
+      requests++;
+      return Response.json({ user_code: "CODE-" + requests, device_code: "device", interval: 2,
+        expires_in: requests === 1 ? 1 : 30, verification_uri: "https://nyxid.ai/login/agent-key" });
+    }
+    return Response.json({ error: "agent_key_login_expired" }, { status: 400 });
+  });
+  const codes: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await assert.rejects(flow.connect(new AbortController().signal, (_url, code) => codes.push(code)),
+      { key: "approvalExpired" });
+    assert.equal(tab.length, 0);
+  }
+  assert.deepEqual(codes, ["CODE-1", "CODE-2"]);
+});
