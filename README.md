@@ -104,7 +104,7 @@ await peer.setRemoteDescription({ type: "answer", sdp: call.sdp_answer });
 
 应用已有聊天面板时，从 `@chronoai/nyx-assistant-sdk/widget` 导入 `NyxAssistantElement`，使用 `customElements.define("nyx-assistant", NyxAssistantElement)` 注册一次。创建元素后先设置 `layout="embedded"`、连接参数、`context` 回调及可选的 `instructions`，再挂载。模块导入不会在页面上添加悬浮入口。宿主用 `nyx-ready` 注册页面工具；`nyx-state` 可读取元素的 `busy` 和 `host`，`nyx-answer` 提供本轮已确认的答复。宿主按钮调用元素的 `connect()` 即可打开连接流程。监听 `nyx-state` 并读取 `element.access` 可同步服务列表和管理链接，断开后该属性为 `undefined`。通过 `sendMessage(text)` 可以提交用户明确选择的操作。
 
-有网站登录的宿主可通过 `data-owner-id` 核验当前个人账号，`data-catalog-services` 指定须与 NyxID 目录身份匹配的服务。按账号或工作区切换时重新创建元素。设置 `data-session` 为当前工作区编号后，已验证的同一浏览器子凭据可在当前标签页恢复最近 30 条聊天记录。发生刷新时，已取得响应编号的请求从原响应读取；旧窗口未确认的页面操作提示用户核对。同一授权、同一标签页和工作区也会恢复悬浮面板的开关和未发送的草稿。刷新后要再次点击语音按钮才能通话。宿主可监听 `nyx-recovery` 打开已有聊天面板。宿主从 `element.access.ownerType` 和 `element.access.ownerId` 读取 NyxID 核验的所有者信息；需要个人身份的页面工具应在执行时核对类型为 `personal`、ID 与当前网站账号相同，并核对宿主绑定仍然有效。`ownerType` 可能缺省。
+有网站登录的宿主可通过 `data-owner-id` 核验当前个人账号，`data-catalog-services` 指定须与 NyxID 目录身份匹配的服务。访客模式可用 `data-storage-scope="guest"` 单独保存授权和待审批请求。按账号或工作区切换时重新创建元素。设置 `data-session` 为当前工作区编号后，已验证的同一浏览器子凭据可在当前标签页恢复最近 30 条聊天记录。发生刷新时，已取得响应编号的请求从原响应读取；旧窗口未确认的页面操作提示用户核对。同一授权、同一标签页和工作区也会恢复悬浮面板的开关和未发送的草稿。刷新后要再次点击语音按钮才能通话。宿主可监听 `nyx-recovery` 打开已有聊天面板。宿主从 `element.access.ownerType` 和 `element.access.ownerId` 读取 NyxID 核验的所有者信息；需要个人身份的页面工具应在执行时核对类型为 `personal`、ID 与当前网站账号相同，并核对宿主绑定仍然有效。`ownerType` 可能缺省。
 
 在主视图中放置 `<nyx-assistant>` 元素，可指定挂件位置。将连接配置写在该元素上，用页面 CSS 设置其定位。挂件依次匹配元素的 `lang`、页面 `<html lang>` 和浏览器首选语言。支持 `zh-CN`、`en-GB` 等地区标签，找不到匹配时使用简体中文。自动挂载时也可在 `<script>` 上指定 `lang`。运行时修改元素或页面的 `lang` 会更新控件、无障碍标签和当前状态，并保留会话与输入草稿。
 
