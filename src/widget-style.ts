@@ -325,5 +325,7 @@ textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
 .voice-talk { touch-action: none; user-select: none; }
 .call-caption { white-space: pre-wrap; }
 .call-caption small { display: block; color: var(--_nyx-muted); font-weight: 600; font-size: .75em; }
-.verify { color: var(--_nyx-accent); display: inline-block; margin: 0 0 .5em; text-decoration: underline; }
+.approval p, .approval ol { margin: .4em 0; }
+.approval ol { padding-inline-start: 1.6em; }
+.verify { color: var(--_nyx-accent); text-decoration: underline; }
 `;
