@@ -138,6 +138,17 @@ for (const [voiceEnabled, mode, openAI] of [
       }
       view.querySelector<HTMLButtonElement>(mode === "voice" ? ".connect-voice" : ".connect")!.click();
       await new Promise(resolve => setTimeout(resolve, 0));
+      const guide = view.querySelector<HTMLElement>(".approval")!;
+      assert.equal(guide.hidden, false);
+      assert.equal(guide.querySelectorAll("ol > li").length, 3);
+      widget.lang = "zh";
+      assert.match(guide.textContent, /单独授权/);
+      assert.match(guide.textContent, /ABC-DEF/);
+      assert.match(guide.textContent, /切回本页/);
+      widget.lang = "en";
+      assert.match(guide.textContent, /separate permission/);
+      assert.match(guide.textContent, /ABC-DEF/);
+      assert.match(guide.textContent, /return to this tab/);
       const login = new URL(view.querySelector<HTMLAnchorElement>(".verify")!.href);
       assert.equal(login.origin, "https://nyxid.ai");
       assert.equal(login.searchParams.get("key_source"), "new");
@@ -145,6 +156,8 @@ for (const [voiceEnabled, mode, openAI] of [
       assert.deepEqual(login.searchParams.get("services")!.split(",").sort(),
         mode === "voice" ? [...services, "llm-openai"] : services);
       await new Promise<void>(resolve => widget.addEventListener("nyx-ready", () => resolve(), { once: true }));
+      assert.equal(guide.hidden, true);
+      assert.equal(guide.querySelector("a")!.hasAttribute("href"), false);
       const phone = view.querySelector<HTMLButtonElement>(".voice-toggle")!;
       const canCall = voiceEnabled && openAI === "available";
       assert.equal(phone.hidden, !canCall);

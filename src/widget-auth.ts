@@ -37,6 +37,8 @@ export interface BrowserAuthorizationOptions {
   /** Allow the single generic Bot Voice catalog connection on older default widget keys. */
   acceptLegacyVoiceCatalog?: boolean;
   keySource?: "existing" | "new";
+  /** Isolate stored grants and pending requests for a distinct host context (for example, guest mode). */
+  storageScope?: string;
   ownerId?: string;
   ownerType?: "personal";
   catalogServices?: readonly string[];
@@ -121,6 +123,7 @@ export class BrowserAuthorization {
     const configuration = [
       this.#base.href, this.#origin, options.ownerId ?? null, storageServices, options.keySource ?? "existing",
     ];
+    if (options.storageScope) configuration.push(["scope", options.storageScope]);
     const oldKey = "nyx-assistant:grant:" + JSON.stringify(configuration);
     if (options.optionalOpenAI && !this.#options.credentialStorage?.getItem(oldKey)) {
       configuration.push("optional-openai");
@@ -279,23 +282,32 @@ export class BrowserAuthorization {
     const store = this.#options.storage;
     store?.setItem(this.#storageKey, JSON.stringify(pending));
     showLink(url, pending.user_code);
-    const lifetime = AbortSignal.any([active, AbortSignal.timeout(Math.max(0, pending.expiresAt - Date.now()))]);
+    const deadline = AbortSignal.timeout(Math.max(0, pending.expiresAt - Date.now()));
+    const lifetime = AbortSignal.any([active, deadline]);
     let interval = pending.interval * 1000;
-    for (;;) {
-      await sleepUntil(pending.nextPollAt, lifetime);
-      const response = await this.#request("poll", { device_code: pending.device_code }, lifetime);
-      const delivery = await response.json();
-      if (response.ok) {
-        store?.removeItem(this.#storageKey);
-        return await this.#grant(delivery, active);
+    try {
+      for (;;) {
+        await sleepUntil(pending.nextPollAt, lifetime);
+        const response = await this.#request("poll", { device_code: pending.device_code }, lifetime);
+        const delivery = await response.json();
+        if (response.ok) {
+          store?.removeItem(this.#storageKey);
+          return await this.#grant(delivery, active);
+        }
+        if (delivery.error === "agent_key_login_slow_down") interval += 5000;
+        else if (delivery.error !== "agent_key_login_pending") {
+          store?.removeItem(this.#storageKey);
+          throw this.#error(delivery.error === "agent_key_login_expired" ? "approvalExpired" : "approvalEnded");
+        }
+        pending.nextPollAt = Math.min(Date.now() + interval, pending.expiresAt);
+        store?.setItem(this.#storageKey, JSON.stringify(pending));
       }
-      if (delivery.error === "agent_key_login_slow_down") interval += 5000;
-      else if (delivery.error !== "agent_key_login_pending") {
+    } catch (error) {
+      if (!active.aborted && deadline.aborted && error === deadline.reason) {
         store?.removeItem(this.#storageKey);
-        throw this.#error("approvalEnded");
+        throw this.#error("approvalExpired");
       }
-      pending.nextPollAt = Math.min(Date.now() + interval, pending.expiresAt);
-      store?.setItem(this.#storageKey, JSON.stringify(pending));
+      throw error;
     }
   }
 
@@ -317,7 +329,7 @@ export class BrowserAuthorization {
         this.#options.catalogServices?.some(slug => !key.effective_services.some(row => row.catalog_service_slug === slug)) ||
         (this.#services !== "@key" && !matchesRequestedServices(key, this.#services, this.#options))) {
       await revokeChild();
-      throw this.#error("invalidGrant");
+      throw this.#error(this.#options.keySource === "new" ? "invalidGrant" : "invalidExistingGrant");
     }
     if (!record && this.#options.credentialStorage) {
       try {
