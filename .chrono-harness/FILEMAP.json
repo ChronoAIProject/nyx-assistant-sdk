@@ -25,6 +25,17 @@
       }
     },
     {
+      "path": ".chrono-harness/USAGE.en.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".chrono-harness/USAGE.md",
       "owner": "host",
       "surface": "documentation",
@@ -79,6 +90,20 @@
       "path": ".chrono-harness/install-tools.sh",
       "owner": "host",
       "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": ".chrono-harness/installer/fetch.sh",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": []
+    },
+    {
+      "path": ".chrono-harness/installer/request.json",
+      "owner": "host",
+      "surface": "membership",
       "cost": "unmeasured",
       "edges": []
     },
@@ -216,7 +241,29 @@
       "edges": []
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/bug.en.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/bug.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/ISSUE_TEMPLATE/documentation.en.yml",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -238,6 +285,17 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/enhancement.en.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/enhancement.yml",
       "owner": "host",
       "surface": "documentation",
@@ -249,7 +307,29 @@
       }
     },
     {
+      "path": ".github/ISSUE_TEMPLATE/question.en.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
       "path": ".github/ISSUE_TEMPLATE/question.yml",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
+    },
+    {
+      "path": ".github/PULL_REQUEST_TEMPLATE.en.md",
       "owner": "host",
       "surface": "documentation",
       "cost": "unmeasured",
@@ -348,6 +428,17 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": "docs/licenses/methodology-attribution.zh-CN.md",
+      "owner": "host",
+      "surface": "documentation",
+      "cost": "unmeasured",
+      "edges": [],
+      "verification": {
+        "role": "data",
+        "roots": []
+      }
     },
     {
       "path": "docs/sdk-implementation.md",

@@ -2,6 +2,9 @@ name: 改进文档
 description: 修正或补充指南、示例和参考资料。
 labels: [documentation]
 body:
+  - type: markdown
+    attributes:
+      value: "[English](?template=documentation.en.yml)"
   - type: textarea
     id: location
     attributes:
