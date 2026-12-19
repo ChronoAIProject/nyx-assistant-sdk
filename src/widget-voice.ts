@@ -36,6 +36,10 @@ export class WidgetVoice {
   #timer?: number;
   #muted = false;
   get open() { return this.#visible; }
+  get liveVideo() { return this.#call instanceof TemporaryCall ? this.#call.liveVideo : undefined; }
+  stopVideo() {
+    void this.liveVideo?.setTrack(null).catch(() => {});
+  }
 
   constructor(root: HTMLElement, toggle: HTMLButtonElement, chat: HTMLElement, text: (key: MessageKey, value?: string) => string, changed: () => void) {
     this.#root = root;
@@ -59,9 +63,11 @@ export class WidgetVoice {
         <a class="voice-key" data-label="openVoiceKey" hidden target="_blank" rel="noopener noreferrer"></a>
         <button type="button" class="voice-retry" data-label="refreshBots"></button>
       </div>
+      <video class="voice-preview" autoplay muted playsinline hidden></video>
       <div class="voice-actions">
         <button type="button" class="voice-start" data-label="voiceStart" hidden></button>
         <button type="button" class="voice-mute" hidden></button>
+        <button type="button" class="voice-camera" hidden></button>
         <button type="button" class="voice-share" hidden></button>
         <button type="button" class="voice-talk" data-label="voiceTalk" hidden></button>
         <button type="button" class="voice-end" data-label="voiceEnd" hidden></button>
@@ -157,7 +163,56 @@ export class WidgetVoice {
     this.#statusValue = value;
     this.localize();
   }
+  #renderCamera() {
+    const current = this.#el<HTMLButtonElement>(".voice-camera");
+    const call = this.#call instanceof TemporaryCall ? this.#call : undefined;
+    const video = call?.liveVideo;
+    const preview = this.#el<HTMLVideoElement>(".voice-preview");
+    const track = call?.previewTrack;
+    const stream = preview.srcObject as MediaStream | null;
+    if (track) {
+      preview.muted = true;
+      preview.setAttribute("aria-label", this.#text("you"));
+      preview.classList.toggle("mirrored", video?.source === "camera" && track.getSettings?.().facingMode !== "environment");
+      if (stream?.getVideoTracks()[0] !== track) preview.srcObject = new MediaStream([track]);
+      preview.hidden = false;
+    } else if (stream) {
+      preview.hidden = true;
+      preview.srcObject = null;
+    }
+    if (!call || !video) {
+      current.hidden = true;
+      current.onclick = null;
+      return;
+    }
+    const action = video.source === "host" ? "stopVideo" : video.source === "camera" ? "stopCamera" :
+      call.requestingCamera ? "cancelCamera" : "shareCamera";
+    if (!current.hidden && current.dataset.action === action) {
+      current.textContent = this.#text(action);
+      return;
+    }
+    // A pointer or key press must finish on the action where it began.
+    const camera = document.createElement("button");
+    camera.type = "button";
+    camera.className = "voice-camera";
+    camera.dataset.action = action;
+    camera.setAttribute("aria-pressed", String(!!video.source));
+    camera.textContent = this.#text(action);
+    camera.onkeydown = event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    };
+    camera.onclick = async () => {
+      if (call !== this.#call || !this.#root.contains(camera)) return;
+      try {
+        if (action === "shareCamera") await call.toggleCamera();
+        else await video.setTrack(null);
+        if (call === this.#call) this.#setStatus("voiceLive");
+      } catch { if (call === this.#call) this.#setStatus("videoUnavailable"); }
+    };
+    current.replaceWith(camera);
+  }
   localize() {
+    this.#renderCamera();
     const sharing = this.#call instanceof TemporaryCall && !!this.#call.screenshots?.active;
     this.#el(".voice-share").textContent = this.#text(sharing ? "stopShare" : "shareTab");
     this.#el(".voice-share").setAttribute("aria-pressed", String(sharing));
@@ -330,12 +385,18 @@ export class WidgetVoice {
       }
       this.#setStatus("voiceLive");
       this.#el(".voice-talk").hidden = !pcm || muted || inputMuted;
+      if (this.liveVideo) this.#changed();
     };
     const failed = (error: unknown) => { if (this.#call === call) void this.#finish(error); };
     const call: TemporaryCall | WidgetCall = selected
       ? new TemporaryCall(this.#connection!, selected, live, (id, speaker, text) => {
           if (this.#call === call) this.#renderCaptions([{ id, speaker, text }]);
-        }, failed, this.#app, this.#identity, () => this.localize())
+        }, failed, this.#app, this.#identity, () => {
+          if (this.#call === call) { this.localize(); this.#changed(); }
+        }, error => {
+          if (this.#call === call) this.#error(error);
+          else if (error.key === "voiceCloseUnconfirmed") console.warn(this.#text(error.key));
+        })
       : new WidgetCall(this.#connection!, bot!.service, snapshot => {
           if (this.#call !== call) return;
           this.#renderCaptions(snapshot.captions ?? []);
@@ -393,18 +454,21 @@ export class WidgetVoice {
     const call = this.#call;
     if (!call) return this.#ending;
     this.#call = undefined;
+    this.#renderCamera();
     this.#el(".voice-share").hidden = true;
     this.#el(".voice-end").hidden = this.#el(".voice-talk").hidden = true;
     clearInterval(this.#timer);
     this.#el(".voice-mute").hidden = this.#el(".voice-time").hidden = true;
     this.#el(".voice-back").hidden = false;
     delete this.#root.dataset.call;
+    const load = this.#load;
     const ending = this.#ending = call.end();
+    this.#changed();
     try { await ending; }
     catch (endError) { error ??= endError; }
     finally { this.#ending = undefined; }
     this.#select(".voice-bot").disabled = this.#select(".voice-provider").disabled = false;
-    if (this.#visible) {
+    if (this.#visible && load === this.#load) {
       this.#ready();
       if (error) {
         this.#el(".voice-settings").hidden = false;

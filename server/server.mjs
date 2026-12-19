@@ -10,7 +10,31 @@ const auth = "/api/v1/auth/agent-key/";
 const responses = "/api/v1/proxy/s/llm-nyx/v1/responses";
 const allowedHeaders = ["accept", "authorization", "content-type", "idempotency-key"];
 
-const inferencePath = /^\/api\/v1\/proxy\/s\/(?<slug>[a-z0-9][a-z0-9-]*)\/(?<operation>realtime\/calls|v1\/responses(?:\/[A-Za-z0-9_-]{1,256})?)\?_nyxid_via=(?<id>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$/;
+const inferencePath = /^\/api\/v1\/proxy\/s\/(?<slug>[a-z0-9][a-z0-9-]*)\/(?<operation>live\/sessions|realtime\/calls|v1\/responses(?:\/[A-Za-z0-9_-]{1,256})?)\?_nyxid_via=(?<id>[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$/;
+const liveVersion = /^gpt-live-\d+(?:\.\d+)?(?:-\d{4}-\d{2}-\d{2})?$/;
+
+// The relay owns model upgrades. Accept only the widget's WebRTC and local function contract.
+function liveBody(bytes, liveModel, responsesModel) {
+  let input;
+  try { input = JSON.parse(bytes.toString()); } catch { return null; }
+  const { session, transport } = input ?? {};
+  if (!session || typeof session !== "object" || Array.isArray(session) ||
+      transport?.type !== "webrtc" || typeof transport.sdp !== "string" ||
+      !/^v=0(?:\r?\n|$)/.test(transport.sdp) || transport.sdp.length > 65536 ||
+      Object.keys(session).some(key => !["model", "instructions", "input", "delegation"].includes(key))) return null;
+  if (session.model === undefined || session.model === "latest") session.model = liveModel;
+  if (typeof session.model !== "string" || !liveVersion.test(session.model)) return null;
+  if (session.delegation !== undefined) {
+    const {type, responses} = session.delegation ?? {};
+    if (type !== "responses" || !responses || !Array.isArray(responses.tools) ||
+        responses.tools.some(tool => tool?.type !== "function")) return null;
+    session.delegation = { type, responses: {
+      model: responsesModel, instructions: responses.instructions, tools: responses.tools,
+      tool_choice: "auto", parallel_tool_calls: false,
+    } };
+  }
+  return JSON.stringify({session, transport: { type: "webrtc", sdp: transport.sdp }});
+}
 
 function methods(path, scoped) {
   if (scoped) return [scoped.operation.startsWith("v1/responses/") ? "GET" : "POST"];
@@ -83,8 +107,10 @@ function exactOrigin(input) {
   return url.origin;
 }
 
-export function sdkServer({ upstreamOrigin, request = fetch }) {
+export function sdkServer({ upstreamOrigin, request = fetch, liveModel = "gpt-live-1.2", responsesModel = "gpt-6-luna" }) {
   const upstream = exactOrigin(upstreamOrigin);
+  if (!liveVersion.test(liveModel) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(responsesModel))
+    throw new Error("Invalid OpenAI model configuration");
   const server = createServer(async (req, res) => {
     const path = req.url;
     res.setHeader("Cache-Control", "no-store");
@@ -121,8 +147,13 @@ export function sdkServer({ upstreamOrigin, request = fetch }) {
     if (!completeTurn) res.once("close", cancel);
     const options = { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(300_000)]), redirect: "error" };
     try {
-      const body = req.method === "POST" ? await requestBody(req) : undefined;
+      let body = req.method === "POST" ? await requestBody(req) : undefined;
       if (body === null) return fail(res, 413, "request_too_large");
+      const live = scoped?.operation === "live/sessions";
+      if (live) {
+        body = liveBody(body, liveModel, responsesModel);
+        if (body === null) return fail(res, 400, "invalid_live_session");
+      }
       const headers = new Headers();
       for (const name of allowedHeaders) {
         if (req.headers[name] !== undefined) headers.set(name, req.headers[name]);
@@ -132,12 +163,16 @@ export function sdkServer({ upstreamOrigin, request = fetch }) {
         if (!self.ok) return await send(res, self, options.signal);
         if (scoped) {
           const identity = await self.json();
-          const catalog = scoped.operation === "realtime/calls" ? "llm-openai" : "llm-nyx";
-          if (!identity.api_key?.effective_services?.some(row => row.is_active && row.id === scoped.id &&
+          const catalog = live || scoped.operation === "realtime/calls" ? "llm-openai" : "llm-nyx";
+          if (live && (!identity.credential_id || !identity.api_key?.scopes?.split(/\s+/).includes("proxy")))
+            return fail(res, 403, "connection_denied");
+          if (!identity.api_key?.effective_services?.some(row => row.is_active === true && row.id === scoped.id &&
+              (!live || (!row.credential_missing && (row.status === undefined || row.status === "active"))) &&
               row.slug === scoped.slug && (row.catalog_service_slug ?? row.slug) === catalog))
             return fail(res, 403, "connection_denied");
         } else await self.body?.cancel();
       }
+      options.signal.throwIfAborted();
       const result = await request(upstream + path, { ...options, method: req.method, headers, body });
       await send(res, result, options.signal, completeTurn);
     } catch {
@@ -153,6 +188,8 @@ export function sdkServer({ upstreamOrigin, request = fetch }) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const server = sdkServer({
     upstreamOrigin: process.env.NYXID_ORIGIN ?? "https://nyx-api.chrono-ai.fun",
+    liveModel: process.env.OPENAI_LIVE_MODEL,
+    responsesModel: process.env.OPENAI_LIVE_RESPONSES_MODEL,
   });
   server.listen(Number(process.env.PORT ?? 8080), "0.0.0.0");
   process.once("SIGTERM", () => server.close());

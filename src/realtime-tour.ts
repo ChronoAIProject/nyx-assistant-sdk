@@ -56,9 +56,20 @@ export class RealtimeTour {
         break;
       default: return;
     }
+    this.#schedule(this.#responding || this.#playing || this.#visitorSpeaking || this.#waitingForTools);
+  }
+
+  // Live has no end-of-speech event. Reset the quiet interval on each speaker's
+  // transcript, defer for delegated work and check playout before continuing.
+  observeLive(busy: boolean, playing: () => boolean) {
+    this.#schedule(busy, playing);
+  }
+
+  #schedule(busy: boolean, playing?: () => boolean) {
     clearTimeout(this.#timer);
-    if (this.#active && !this.#responding && !this.#playing && !this.#visitorSpeaking && !this.#waitingForTools) {
+    if (this.#active && !busy) {
       this.#timer = setTimeout(() => {
+        if (playing?.()) { this.#schedule(false, playing); return; }
         let briefing: TourBriefing | undefined;
         try {
           const update = this.#readBriefing?.();

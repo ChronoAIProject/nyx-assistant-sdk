@@ -8,6 +8,7 @@ import { renderAssistantMarkdown } from "./markdown.ts";
 
 import { isVoiceService, type AgentIdentity } from "./agent-identity.ts";
 import { WidgetVoice } from "./widget-voice.ts";
+export type { LiveVideoInput } from "./live-video.ts";
 import { openMicrophone } from "./widget-call.ts";
 import type { TourBriefings } from "./realtime-tour.ts";
 
@@ -103,6 +104,8 @@ export class NyxAssistantElement extends HTMLElement {
   }
   get voiceEnabled() { return this.dataset.voice !== "false"; }
   set voiceEnabled(enabled: boolean) { this.dataset.voice = String(enabled); }
+  /** The negotiated video input for this call only. Observe nyx-state for changes. */
+  get liveVideo() { return this.#voice.liveVideo; }
   attributeChangedCallback(name: string) {
     if (name === "data-voice") {
       if (this.#authorization && this.dataset.services !== "@key") {
@@ -578,6 +581,7 @@ export class NyxAssistantElement extends HTMLElement {
     launch.setAttribute("aria-expanded", String(open));
   }
   #open(open: boolean) {
+    if (!open) this.#voice.stopVideo();
     this.#setOpen(open);
     if (this.#session) this.#saveView();
     else this.#requestedOpen = open;
