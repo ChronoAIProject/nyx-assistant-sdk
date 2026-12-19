@@ -29,6 +29,7 @@ export class TemporaryCall {
   readonly #changed: () => void;
   readonly #warn: (error: LocalizedError) => void;
   get liveVideo(): LiveVideoInput | undefined { return this.#video; }
+  get previewTrack() { return this.#video?.source ? this.#transceiver?.sender.track : null; }
   get requestingCamera() { return this.#video?.requestingCamera; }
   async toggleCamera() {
     if (!this.#video) throw new LocalizedError("videoUnavailable");
