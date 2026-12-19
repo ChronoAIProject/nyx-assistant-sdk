@@ -208,3 +208,153 @@ test("temporary voice forwards SDP only to the selected OpenAI connection", asyn
   assert.match(requests[1].options.headers.get("content-type"), /^multipart\/form-data; boundary=/);
   assert.match(requests[1].options.body.toString(), /name="sdp"/);
 });
+
+const openAI = { id: "22caf9db-4c7d-4712-89e8-09c96c58489b", slug: "my-openai",
+  catalog_service_slug: "llm-openai", is_active: true, status: "active" };
+const livePath = "/api/v1/proxy/s/my-openai/live/sessions";
+const via = "?_nyxid_via=" + openAI.id;
+const answer = { session: { id: "live_123" }, transport: { type: "webrtc", sdp: "v=0\r\nanswer" } };
+const offer = { session: { instructions: "Hello", delegation: { type: "responses", responses: {
+  tools: [{type: "function", name: "_page_context", parameters: {type: "object"}}],
+} } }, transport: { type: "webrtc", sdp: "v=0\r\no=offer" } };
+const liveHeaders = { authorization: "Bearer child", "content-type": "application/json" };
+const livePost = (payload = offer) => ({ method: "POST", headers: liveHeaders, body: JSON.stringify(payload) });
+
+async function liveRelay(t, config = {}) {
+  const requests = [];
+  const identity = { credential_id: "child", api_key: { scopes: "read proxy", effective_services: [openAI] } };
+  const relay = sdkServer({ upstreamOrigin: "https://id.example", request: async (url, options) => {
+    requests.push({url, options});
+    if (url.endsWith("/self")) return Response.json(identity);
+    return Response.json(answer, {status: 201});
+  }, ...config }).listen(0, "127.0.0.1");
+  await once(relay, "listening");
+  t.after(() => new Promise(resolve => { relay.close(resolve); relay.closeAllConnections(); }));
+  const base = "http://127.0.0.1:" + relay.address().port;
+  return { requests, identity, base, url: base + livePath + via };
+}
+
+test("Live resolves only default selections, retains exact connection, SDP, tools and pinned versions", async t => {
+  for (const config of [{}, { liveModel: "gpt-live-1.3", responsesModel: "gpt-6-sol" }]) {
+    const { requests, url } = await liveRelay(t, config);
+    for (const model of [undefined, "latest", "gpt-live-1.1", "gpt-live-1.2-2026-10-01"]) {
+      const result = await fetch(url, livePost({...offer, session: {...offer.session, model}}));
+      assert.equal(result.status, 201);
+      assert.deepEqual(await result.json(), answer);
+      assert.deepEqual(requests.map(r => r.url), ["https://id.example/api/v1/auth/agent-key/self",
+        "https://id.example" + livePath + via]);
+      for (const {options} of requests) {
+        assert.equal(new Headers(options.headers).get("authorization"), "Bearer child");
+        assert.equal(options.redirect, "error");
+      }
+      const sent = JSON.parse(requests[1].options.body.toString());
+      assert.deepEqual(sent.transport, offer.transport);
+      assert.equal(sent.session.model, model && model !== "latest" ? model : config.liveModel ?? "gpt-live-1.2");
+      assert.equal(sent.session.instructions, "Hello");
+      assert.equal(sent.session.delegation.responses.model, config.responsesModel ?? "gpt-6-luna");
+      assert.deepEqual(sent.session.delegation.responses.tools, offer.session.delegation.responses.tools);
+      requests.length = 0;
+    }
+  }
+});
+
+test("Live checks child, exact grant, scoped path and JSON before forwarding", async t => {
+  const { requests, identity, base, url } = await liveRelay(t);
+  assert.equal((await fetch(url, {method: "OPTIONS", headers: {origin: "https://site.example",
+    "access-control-request-method": "POST", "access-control-request-headers": "authorization,content-type"}})).status, 204);
+  for (const target of [livePath, livePath + via + "&model=latest", livePath + via + via, livePath + "/other" + via]) {
+    assert.equal((await fetch(base + target, livePost())).status, 404);
+  }
+  assert.equal((await fetch(url)).status, 405);
+  assert.equal((await fetch(url, {...livePost(), headers: {}})).status, 401);
+  assert.equal((await fetch(url, {...livePost(), headers: {...liveHeaders, cookie: "other"}})).status, 403);
+  assert.equal((await fetch(url, {...livePost(), headers: {...liveHeaders, "content-type": "multipart/form-data"}})).status, 415);
+  assert.equal((await fetch(url, {...livePost(), body: "x".repeat(1024 * 1024 + 1)})).status, 413);
+  assert.equal((await fetch(url, {...livePost(), body: "{"})).status, 400);
+  for (const payload of [null, {}, {...offer, session: []}, {...offer, transport: {type: "webrtc", sdp: "bad"}},
+    {...offer, transport: {type: "websocket", sdp: "v=0"}}, {...offer, session: {model: "gpt-realtime"}},
+    {...offer, session: {model: null}}, {...offer, session: {store: true}},
+    {...offer, session: {delegation: {type: "responses", responses: {tools: [{type: "web_search"}]}}}},
+  ]) assert.equal((await fetch(url, livePost(payload))).status, 400);
+  assert.equal(requests.length, 0);
+  for (const change of [{id: "other"}, {slug: "other"}, {catalog_service_slug: "llm-nyx"},
+    {is_active: false}, {status: "disabled"}, {credential_missing: true}]) {
+    identity.api_key.effective_services = [{...openAI, ...change}];
+    assert.equal((await fetch(url, livePost())).status, 403);
+  }
+  identity.api_key.effective_services = [openAI];
+  identity.api_key.scopes = "read";
+  assert.equal((await fetch(url, livePost())).status, 403);
+  assert.ok(requests.every(r => r.url.endsWith("/self")));
+  assert.throws(() => sdkServer({upstreamOrigin: "https://id.example", liveModel: "latest"}), /model/i);
+});
+
+test("Live propagates rejection exactly once and cancels an abandoned upstream exchange", {timeout: 5000}, async t => {
+  const entered = Promise.withResolvers(), abandoned = Promise.withResolvers();
+  let posts = 0;
+  const {url} = await liveRelay(t, {request: async (url, {signal}) => {
+    if (url.endsWith("/self")) return Response.json({credential_id: "child", api_key: {scopes: "proxy", effective_services: [openAI]}});
+    if (++posts === 1) return new Response("model access denied", {status: 403});
+    if (posts === 2) throw new TypeError("connection reset");
+    entered.resolve();
+    return new Promise((_, reject) => signal.addEventListener("abort", () => {
+      abandoned.resolve();
+      reject(signal.reason);
+    }, {once: true}));
+  }});
+  const denied = await fetch(url, livePost());
+  assert.equal(denied.status, 403);
+  assert.equal(await denied.text(), "model access denied");
+  const unavailable = await fetch(url, livePost());
+  assert.equal(unavailable.status, 502);
+  assert.deepEqual(await unavailable.json(), {error: "nyxid_unavailable"});
+  const browser = new AbortController();
+  const pending = fetch(url, {...livePost(), signal: browser.signal});
+  await entered.promise;
+  browser.abort();
+  await assert.rejects(pending, {name: "AbortError"});
+  await abandoned.promise;
+  assert.equal(posts, 3);
+});
+
+test("repeated Live and pinned Realtime calls verify the grant on each offer", async t => {
+  let checks = 0, offers = 0;
+  const {base, url} = await liveRelay(t, {request: async (url, init) => {
+    if (url.endsWith("/self")) {
+      checks++;
+      return Response.json({credential_id: "child", api_key: {scopes: "proxy", effective_services: [openAI]}});
+    }
+    assert.equal(++offers, checks);
+    assert.equal(init.headers.get("authorization"), "Bearer child");
+    return url.includes("/live/sessions") ? Response.json(answer, {status: 201}) : new Response(answer.transport.sdp);
+  }});
+  const sdp = "v=0\r\n" + "a=mock:payload\r\n".repeat(400);
+  const live = livePost({...offer, transport: {...offer.transport, sdp}});
+  const form = new FormData();
+  form.set("sdp", sdp);
+  form.set("session", JSON.stringify({type: "realtime", model: "gpt-realtime", instructions: offer.session.instructions,
+    tools: offer.session.delegation.responses.tools}));
+  const trials = [
+    {name: "Live", url, options: live, timings: []},
+    {name: "Realtime", url: base + "/api/v1/proxy/s/my-openai/realtime/calls" + via,
+      options: {method: "POST", headers: {authorization: "Bearer child"}, body: form}, timings: []},
+  ];
+  for (let round = 0; round < 110; round++) {
+    for (const trial of trials.reverse()) {
+      const before = performance.now();
+      const result = await fetch(trial.url, trial.options);
+      const payload = await result.text();
+      const elapsed = performance.now() - before;
+      assert.equal(result.ok, true);
+      assert.equal(trial.name === "Live" ? JSON.parse(payload).transport.sdp : payload, answer.transport.sdp);
+      if (round >= 10) trial.timings.push(elapsed);
+    }
+  }
+  assert.equal(checks, 220);
+  assert.equal(offers, 220);
+  for (const {name, timings} of trials) {
+    timings.sort((a, b) => a - b);
+    t.diagnostic(name + " 100 loopback requests, " + sdp.length + " B SDP, median " +
+      ((timings[49] + timings[50]) / 2).toFixed(3) + " ms, p95 " + timings[94].toFixed(3) + " ms");
+  }
+});

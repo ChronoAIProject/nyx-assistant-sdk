@@ -28,6 +28,76 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 
 省略 `data-nyxid` 时使用官方 SDK 转发服务，并在 `https://nyxid.ai` 授权。自建部署用 `data-nyxid` 指定 SDK 转发服务，用 `data-verification-origin` 指定 NyxID 登录站点。浏览器通话需要支持 Voice HTTP 和 WebSocket 的 SDK 转发服务，部署方通过 `NYXID_ORIGIN` 固定上游。使用 `data-proxy` 的宿主可通过 `element.bind(NyxIDConnection.fromAgentKey(relayUrl, childCredential))` 绑定语音连接。
 
+### 临时通话模型与视频
+
+当前挂件默认使用 Live。先部署配套的 [SDK 转发服务](server/README.md)，再更新挂件并将 `data-nyxid` 指向该服务。可用 `npm ci` 构建当前代码并自托管 `browser/nyx-widget.js`。省略模型或选择 `latest` 时，挂件不发送具体模型名。下表中的默认版本由转发服务配置，直连原始 NyxID 代理时不适用。
+
+| 脚本或元素的 `data-voice-model` | 新拨打的临时通话 | 实时视频 |
+|---|---|---|
+| 省略、空值、`latest` | 由转发服务统一选择，当前为 `gpt-live-1.2` | 浏览器和模型协商成功后可用 |
+| `gpt-live-1.2` 或对应日期版本 | 按指定版本创建 Live 会话 | 同上 |
+| `gpt-live-1`、`gpt-live-1.1` | 按指定版本创建语音会话 | 关闭 |
+| `gpt-realtime`、`gpt-realtime-2.1` 等 Realtime 版本 | **已弃用**，显式指定时仍使用 multipart 和 Realtime 事件 | 关闭 |
+
+**迁移临时通话。** SDK 已弃用临时通话的 OpenAI Realtime 路径，尚未设定移除日期。上文 v0.3.1 的 CDN 示例仍默认请求 `gpt-realtime`，只升级转发服务无法迁移旧挂件。更新挂件后，移除脚本或元素上的 Realtime 固定值或改用 `data-voice-model="latest"`，重新拨号并验证双向语音、字幕、页面工具和导览。Live 失败时不会自动回退到 Realtime。
+
+[OpenAI 的停用公告](https://developers.openai.com/api/docs/deprecations/)列出 `gpt-realtime` 和 `gpt-realtime-2025-08-28` 将于 2027-01-20 停用，建议仍需 Realtime 的用户改用 `gpt-realtime-2.1`。该日期只涉及这两个模型，未宣布整个 Realtime API 停用。固定到 `gpt-realtime-2.1` 仍走 SDK 已弃用的路径。
+
+Live 使用同一条已选 OpenAI 连接处理语音和 Responses 委派。转发服务默认使用 `gpt-6-luna` 处理委派，用于调用已登记的页面工具、导览和获准的 Nyx 服务。模型访问失败时会显示错误，不自动重拨或切换连接。文字聊天和持久 Bot 的模型、权限和会话独立。语音、委派和图像输入可能分别计费。
+
+拨号只申请麦克风。使用 HTTPS 或 localhost，并确保浏览器支持 WebRTC 和 H.264。接通后点击「共享摄像头」才请求视频。可取消等待，拒绝后仍能通话。点击「关闭摄像头」停止本机视频，语音继续，静音只影响麦克风。摄像头默认不记忆授权偏好。收起面板会停止实时视频，挂断、断开授权、离开页面或移除挂件会释放通话媒体。「共享本页画面」仍是独立授权的按需截图。
+
+**本 SDK 在每次 Live 通话中最多同时发送一条视频轨道。** 摄像头和宿主视频复用同一个发送器。可反复切换来源，无需重新拨号。OpenAI 会采样并缩放画面，可能漏掉小字或短暂动作。每次委派最多可自动带上 8 帧。停止共享会停止新画面，之前的图像仍可能在会话或短时缓冲中。只共享已获允许的内容。
+
+#### 接入播放器、画布或屏幕
+
+`@chronoai/nyx-assistant-sdk/widget` 导出 `LiveVideoInput` 类型。监听元素的 `nyx-state`，用 `widget.liveVideo` 判断本次通话是否已协商视频。接通前、协商未通过和挂断后均为 `undefined`。对象只在本次通话有效，`signal` 在通话结束时中止。用 `source` 区分 `"camera"`、`"host"` 和 `null`，用 `hostTrack` 识别当前借用的轨道。
+
+宿主先向访客说明画面的接收方，在用户操作中选择内容。传入一条仍在播放的 `MediaStreamTrack`，例如播放器的 `captureStream()`（需浏览器支持且媒体可捕获）、`canvas.captureStream(10)` 或 `getDisplayMedia` 返回的首条视频轨道。再次传入可替换，传入 `null` 可停止发送。SDK 只停止自己打开的摄像头，宿主始终负责释放自有轨道。调用轨道的 `stop()` 不会触发 `ended`，请先解除绑定。用户在浏览器停止分享触发 `ended` 时，SDK 会解除绑定。
+
+```ts
+import type { NyxAssistantElement } from "@chronoai/nyx-assistant-sdk/widget";
+
+// 从访客点击「共享屏幕」的处理函数调用。先保存本次通话，避免把迟到的授权交给下一通电话。
+async function shareScreen(widget: NyxAssistantElement) {
+  const input = widget.liveVideo;
+  if (!input) throw new Error("当前通话无法共享视频");
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  const [track] = stream.getVideoTracks();
+  const release = () => {
+    widget.removeEventListener("nyx-state", changed);
+    input.signal.removeEventListener("abort", release);
+    stream.getTracks().forEach(t => t.stop());
+  };
+  const changed = () => { if (input.hostTrack !== track) release(); };
+  try {
+    if (!track) throw new Error("未取得视频轨道");
+    await input.setTrack(track);
+    if (input.signal.aborted || input.hostTrack !== track) throw new Error("共享已结束");
+    widget.addEventListener("nyx-state", changed);
+    input.signal.addEventListener("abort", release, { once: true });
+    return async () => {
+      if (input.hostTrack === track) await input.setTrack(null);
+    };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+```
+
+要同时看两路内容，可把两个已获许可的播放器绘制到一张画布。完整的 [双画面示例](examples/web/live-video.ts) 用 `1280 × 360` 画布每秒合成 10 帧，保留宽高比。跨域素材须允许画布读取。挂断、替换或停止时，示例释放绘制定时器和画布轨道，两个原播放器继续运行。
+
+```ts
+import { shareBothViews } from "./live-video.js";
+
+// 在用户选择共享两路内容后执行。left 和 right 为已加载的 HTMLVideoElement。
+const stop = await shareBothViews(widget, left, right);
+stopButton.onclick = () => void stop().catch(showError);
+```
+
+[OpenAI WebRTC 视频接入](https://developers.openai.com/api/docs/guides/voice-webrtc.md#share-video) · [委派与图像](https://developers.openai.com/api/docs/guides/live-delegation.md#add-images-and-visual-context)
+
 ### 在页面上配置提示词和工具
 
 普通文章页只需在脚本上加一个 `data-page-guide` 属性。SDK 从 `main`（或 `role="main"`、`article`）读取正文、标题和选区，自动注册 `read_page`、`read_view` 和 `show_scene`。读者选文字或语音授权后就能提问。临时语音通话自带导览提示词、按请求开始或暂停、滚动后的段落提示，以及读者主动共享标签页后的画面读取。含语义标题的页面无需编写工具或提示词。
@@ -38,9 +108,9 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 
 要把业务卡片加入导读，可在元素上设置 `data-nyx-guide-target="卡片标题"`。在 `nyx-ready` 中追加业务工具，或使用下列属性补充提示词。设置 `data-voice-screenshot="false"` 可关闭共享入口，`data-voice-tour="false"` 可关闭连续讲解。
 
-`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。`data-voice-name` 指定语音助手的显示和自称名称。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。临时 OpenAI 通话可通过 `data-voice-model="gpt-realtime-2.1"` 指定接入模型，默认值为 `gpt-realtime`。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
+`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。`data-voice-name` 指定语音助手的显示和自称名称。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
 
-宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。频率与详情查询由宿主页控制。返回 `{summary, lookupTool}` 时，SDK 在这一轮静默调用指定的已注册页面工具。下一轮语音可以使用返回的详情。
+宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。宿主页控制更新频率并可通过 `{summary, lookupTool}` 指定已注册的页面工具。Live 通过提示请求模型静默查询，委派使用 `tool_choice: "auto"`，不保证模型会调用该工具或保持静默。固定使用 Realtime 时，SDK 为这一轮指定该工具并请求仅输出文本。查询成功后，下一轮语音可以使用返回的详情。
 
 ```html
 <nyx-assistant data-instructions="你是这个工单页面的助手。"
@@ -50,7 +120,7 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 
 在 `nyx-ready` 中通过 `host.registerTool` 注册页面工具，文字和临时语音都可以调用。语音工具可以从 `element.context()` 读取当前页面上下文。拥有 `llm-nyx` 授权的临时语音会话还可以把服务请求交给 Nyx，调用范围由当前子凭据决定。持久 Bot 使用 NyxID 中配置的指令与工具。
 
-正式版默认使用官方 production 转发服务，并在 `https://nyxid.ai` 授权。自建转发服务请使用同一版本的 `server/`，在 `SDK_ORIGINS` 中配置页面来源。
+正式版默认使用官方 production 转发服务，并在 `https://nyxid.ai` 授权。自建转发服务请使用同一版本的 `server/`，通过 `NYXID_ORIGIN` 固定上游。
 
 ## 用 Agent Key 连接 Bot Voice
 
