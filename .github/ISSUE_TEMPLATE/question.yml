@@ -2,6 +2,9 @@ name: 提出问题
 description: 需要理解用法、行为或设计选择。
 labels: [question]
 body:
+  - type: markdown
+    attributes:
+      value: "[English](?template=question.en.yml)"
   - type: textarea
     id: question
     attributes:
