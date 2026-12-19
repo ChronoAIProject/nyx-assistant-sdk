@@ -92,12 +92,6 @@ export class WidgetVoice {
       finally { button.disabled = false; }
     };
     const share = this.#el<HTMLButtonElement>(".voice-share");
-    this.#el(".voice-camera").onclick = async () => {
-      const call = this.#call;
-      if (!(call instanceof TemporaryCall) || !call.liveVideo) return;
-      try { await call.toggleCamera(); if (call === this.#call) this.#setStatus("voiceLive"); }
-      catch { if (call === this.#call) this.#setStatus("videoUnavailable"); }
-    };
     share.onclick = async () => {
       const call = this.#call;
       if (!(call instanceof TemporaryCall)) return;
@@ -170,11 +164,22 @@ export class WidgetVoice {
   }
   localize() {
     const camera = this.#el(".voice-camera");
-    const video = this.liveVideo;
+    const call = this.#call instanceof TemporaryCall ? this.#call : undefined;
+    const video = call?.liveVideo;
     camera.hidden = !video;
     camera.setAttribute("aria-pressed", String(!!video?.source));
-    camera.textContent = this.#text(video?.source === "host" ? "stopVideo" : video?.source === "camera" ? "stopCamera" :
-      this.#call instanceof TemporaryCall && this.#call.requestingCamera ? "cancelCamera" : "shareCamera");
+    const action = video?.source === "host" ? "stopVideo" : video?.source === "camera" ? "stopCamera" :
+      call?.requestingCamera ? "cancelCamera" : "shareCamera";
+    camera.textContent = this.#text(action);
+    camera.onclick = async () => {
+      if (!call || !video || call !== this.#call) return;
+      if (action === "cancelCamera" && !call.requestingCamera) return;
+      try {
+        if (action === "shareCamera") await call.toggleCamera();
+        else await video.setTrack(null);
+        if (call === this.#call) this.#setStatus("voiceLive");
+      } catch { if (call === this.#call) this.#setStatus("videoUnavailable"); }
+    };
     const sharing = this.#call instanceof TemporaryCall && !!this.#call.screenshots?.active;
     this.#el(".voice-share").textContent = this.#text(sharing ? "stopShare" : "shareTab");
     this.#el(".voice-share").setAttribute("aria-pressed", String(sharing));

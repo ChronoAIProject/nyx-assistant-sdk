@@ -73,9 +73,13 @@ export class LiveVideo implements LiveVideoInput {
     this.signal.throwIfAborted();
     if (track !== null && (track?.kind !== "video" || track.readyState !== "live"))
       throw new TypeError("Expected a live video track or null");
-    this.#request?.abort();
+    const request = this.#request;
     this.#request = undefined;
-    await this.#replace(track);
+    request?.abort();
+    const replacement = this.#replace(track);
+    // Superseding a prompt takes effect even if the queued replacement fails.
+    if (request) this.#changed();
+    await replacement;
   }
 
   #replace(track: MediaStreamTrack | null, capture?: AbortSignal, ended?: MediaStreamTrack | null) {
