@@ -1,0 +1,53 @@
+{
+  "schema_version": 2,
+  "status": "active",
+  "owners": [
+    "host",
+    "sdk",
+    "sdk-tests"
+  ],
+  "projects": [
+    {
+      "id": "sdk",
+      "kind": "production",
+      "root": "src",
+      "language": "typescript",
+      "test_project": "sdk-tests",
+      "actions": {
+        "build": {
+          "operation": "build.sdk",
+          "tool": "npm",
+          "argv": [
+            "run",
+            "build"
+          ]
+        }
+      }
+    },
+    {
+      "id": "sdk-tests",
+      "kind": "test",
+      "root": "test",
+      "language": "typescript",
+      "tests_for": "sdk",
+      "actions": {
+        "execute": {
+          "operation": "test.sdk",
+          "tool": "npm",
+          "argv": [
+            "test"
+          ]
+        },
+        "install": {
+          "operation": "install.sdk-test-dependencies",
+          "tool": "npm",
+          "argv": [
+            "ci",
+            "--ignore-scripts"
+          ]
+        }
+      }
+    }
+  ],
+  "scripts": []
+}
