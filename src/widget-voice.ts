@@ -162,24 +162,43 @@ export class WidgetVoice {
     this.#statusValue = value;
     this.localize();
   }
-  localize() {
-    const camera = this.#el(".voice-camera");
+  #renderCamera() {
+    const current = this.#el<HTMLButtonElement>(".voice-camera");
     const call = this.#call instanceof TemporaryCall ? this.#call : undefined;
     const video = call?.liveVideo;
-    camera.hidden = !video;
-    camera.setAttribute("aria-pressed", String(!!video?.source));
-    const action = video?.source === "host" ? "stopVideo" : video?.source === "camera" ? "stopCamera" :
-      call?.requestingCamera ? "cancelCamera" : "shareCamera";
+    if (!call || !video) {
+      current.hidden = true;
+      current.onclick = null;
+      return;
+    }
+    const action = video.source === "host" ? "stopVideo" : video.source === "camera" ? "stopCamera" :
+      call.requestingCamera ? "cancelCamera" : "shareCamera";
+    if (!current.hidden && current.dataset.action === action) {
+      current.textContent = this.#text(action);
+      return;
+    }
+    // A pointer or key press must finish on the action where it began.
+    const camera = document.createElement("button");
+    camera.type = "button";
+    camera.className = "voice-camera";
+    camera.dataset.action = action;
+    camera.setAttribute("aria-pressed", String(!!video.source));
     camera.textContent = this.#text(action);
+    camera.onkeydown = event => {
+      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    };
     camera.onclick = async () => {
-      if (!call || !video || call !== this.#call) return;
-      if (action === "cancelCamera" && !call.requestingCamera) return;
+      if (call !== this.#call || !this.#root.contains(camera)) return;
       try {
         if (action === "shareCamera") await call.toggleCamera();
         else await video.setTrack(null);
         if (call === this.#call) this.#setStatus("voiceLive");
       } catch { if (call === this.#call) this.#setStatus("videoUnavailable"); }
     };
+    current.replaceWith(camera);
+  }
+  localize() {
+    this.#renderCamera();
     const sharing = this.#call instanceof TemporaryCall && !!this.#call.screenshots?.active;
     this.#el(".voice-share").textContent = this.#text(sharing ? "stopShare" : "shareTab");
     this.#el(".voice-share").setAttribute("aria-pressed", String(sharing));
@@ -421,7 +440,7 @@ export class WidgetVoice {
     const call = this.#call;
     if (!call) return this.#ending;
     this.#call = undefined;
-    this.#el(".voice-camera").hidden = true;
+    this.#renderCamera();
     this.#el(".voice-share").hidden = true;
     this.#el(".voice-end").hidden = this.#el(".voice-talk").hidden = true;
     clearInterval(this.#timer);
