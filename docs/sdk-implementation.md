@@ -43,10 +43,10 @@
 | `test/authorization.test.ts` | 设备授权、有效服务、宿主身份、模拟 HTTP 和 Web Locks | Node 验证核验后的服务列表和权限管理链接、拒绝错误交付、复用原申请、并发连接共享可恢复和可撤销的子凭据 | 未知 |
 
 | `src/credential-storage.ts` | Web Crypto、idb-keyval、站点授权绑定 | BrowserAuthorization 加密恢复可撤销子凭据 | 一条源级密钥和每份授权一条密文 |
-| `server/server.mjs` | HTTP、固定 NyxID 上游、server/voice.mjs | 任意来源的静态挂件授权、流式 Responses 和恢复 | 聊天前一次 self 核验 |
+| `server/server.mjs` | HTTP、固定 NyxID 上游、server/voice.mjs、Live 与 Responses 模型环境变量 | 静态挂件授权、流式 Responses 和恢复、核验精确连接并解析临时通话默认模型 | 每次通话协商前一次 self 核验 |
 | `server/voice.mjs` | ws、固定 NyxID 上游、Bot Voice 路径和子凭据 | 网页及原生客户端调用语音控制和 WebSocket 会话 | WebSocket 每次连接一次 self 核验 |
 | `server/Dockerfile` | Node、server/server.mjs、server/voice.mjs 和 relay 依赖 | chrono-cd 独立非 root 容器 | 镜像构建成本未知 |
-| `test/server.test.mjs` | server/server.mjs、server/voice.mjs、受控的上游 | Node 检查跨域访问、子凭据契约和转发行为 | 未知 |
+| `test/server.test.mjs` | server/server.mjs、server/voice.mjs、模拟上游 | Node 检查跨域访问、子凭据、模型选择、转发和中断 | 性能用例含 220 次回环 HTTP 交换 |
 | `.github/workflows/server-image.yml` | Dockerfile、转发与部署测试、GitHub 环境密钥、本次构建摘要 | GitHub Actions 构建 linux/amd64 镜像并部署对应 chrono-cd 应用 | 未知 |
 | `test/credential-storage.test.ts` | Web Crypto、模拟 IndexedDB、credential-storage.ts | 检验并发密钥创建、不可导出及授权隔离 | 未知 |
 | `server/README.md` | server 入口和 chrono-cd 配置 | 运维者配置固定上游，接入方核对跨域访问方式 | 未知 |
@@ -61,14 +61,28 @@
 
 | `src/i18n.ts` | messages.ts、语言偏好与带参数的消息编号 | SDK 宿主、连接、挂件、Markdown、授权和聊天适配器按当前语言读取控件与诊断 | 随挂件打包 |
 | `test/widget-language.test.ts` | jsdom、挂件、模拟授权响应 | 验证设置开合和键盘焦点、页面与浏览器语言选择、回退、保留会话和草稿、更新含 HTTP 状态的错误、启用语音时请求并释放麦克风、无麦克风时回到文字、重新拨号和关闭通话 | 未知 |
-| `src/widget-voice.ts` | 当前授权、Bot Voice 选项和字幕 | 挂件选择 Bot 和模型，开始或挂断通话 | 仅展开语音时查询 |
+| `src/widget-voice.ts` | 当前授权、Bot Voice 选项、字幕和临时通话视频状态 | 挂件选择 Bot 和模型，开始或挂断通话，切换摄像头并通知宿主 | 仅展开语音时查询 |
 | `src/relay.ts` | SDK 包版本 | 挂件和示例页选择官方转发服务 | 构建时读取 |
 | `src/realtime-tools.ts` | 当前页面、已授权连接和实时模型的函数调用 | 临时语音读取页面上下文、执行注册工具及请求 Nyx 服务 | 按通话调用 |
 | `test/realtime-tools.test.ts` | 页面工具、模拟实时事件、导览摘要和时钟 | Node 验证工具执行、自然续讲、暂停与摘要生命周期 | 未知 |
 | `src/realtime-tour.ts` | 实时音频播放、用户语音、工具响应事件与宿主页的可选摘要 | 导览会话在自然衔接时读取当轮摘要，暂停时释放收集器 | 每通导览一个可取消定时器 |
 | `src/tab-screenshot.ts` | 当前标签页授权、Capture Handle、WebRTC 消息大小 | 临时通话按需提供当前页 JPEG | 最长边 1024 像素，每次调用一帧 |
-| `src/temporary-call.ts` | 已授权 OpenAI 连接、宿主页的 data-voice-model、麦克风、WebRTC | 挂件临时语音通话与字幕 | 通话时传输音频和核验授权 |
+| `src/temporary-call.ts` | 已授权 OpenAI 连接、data-voice-model、麦克风、WebRTC、live-session.ts、live-video.ts、页面工具、截图和导览 | 挂件临时通话协商、音视频与字幕，按模型选择协议 | 每次拨号一次 SDP 交换，接通后每 15 秒核验授权 |
+| `src/live-session.ts` | Live JSON、数据通道、realtime-tools.ts、realtime-tour.ts、音频播放状态 | 临时通话组织双向字幕，关联委派，传递工具结果和导览摘要 | 每个委派保存当前响应的函数调用，推理和视频费用未知 |
+| `src/live-video.ts` | 单个已协商的 RTCRtpSender、浏览器摄像头或宿主 MediaStreamTrack、通话中止信号 | 挂件及宿主使用 LiveVideoInput 替换和解除视频 | 一路上行，不经 JS 逐帧编码 |
+| `examples/web/live-video.ts` | 挂件公共类型、两路已获准的播放器和 canvas | 宿主从用户点击调用 shareBothViews，停止时回收合成轨道 | 1280 × 360，目标每秒 10 帧 |
+| `test/temporary-call.test.ts` | NyxIDConnection、临时通话、模拟 WebRTC、麦克风、摄像头、授权、响应和时钟 | npm test 检查协议、授权工具、导览、视频所有权、取消、失败和重复拨号 | 性能用例含 220 次模拟通话 |
 | `src/widget-call.ts` | 麦克风、VoiceClient、WebRTC、Web Audio | 临时通话和 Bot 通话共用默认麦克风采集与设备诊断，Bot 通话维护双向音频和播放进度 | 通话时启用设备和心跳 |
 | `server/voice.mjs` | 站点来源、子凭据和固定上游 | 网页语音 HTTP 和 WebSocket 转发 | 通话期间两条 WebSocket |
 | `server/package.json` | ws 的固定版本 | 转发服务安装和镜像构建 | 一个运行时依赖 |
 | `server/package-lock.json` | 包版本和完整性 | 重建转发服务依赖 | 一份锁文件 |
+
+## 临时通话的边界和验证
+
+浏览器在拨号时读取一次模型选择。省略或 `latest` 的 Live 请求由转发服务在自有配置中选择版本，指定的 Realtime 版本保持原协议。转发服务固定上游，核验子凭据、活动状态、连接编号、服务别名和目录身份。浏览器与 OpenAI 直接交换 WebRTC 媒体。视频开启和替换不另建会话。持久 Bot 的 VoiceClient 继续使用 Bot 选项，文字聊天保留原会话。
+
+Live 的 HTTP 成功只返回会话编号和 SDP。匹配的 `session.started` 才使界面进入通话状态。浏览器按说话方分别合并字幕。页面函数只从嵌套的最终条目收集，等对应委派的响应成功完成，再交给通话开始时捕获的处理器。已注销的绑定无法调用。按调用编号去重并依次返回结果，再请求一次后端续接。Live 没有语音结束事件，导览以字幕静默间隔和浏览器提供的音量估算续讲时间，并避开工具执行。指定的摘要查询通过后端提示请求，实际工具选择由 Responses 决定。
+
+SDK 在挂断时立即中止工具、释放麦克风和摄像头、解除宿主视频。正常结束最多再等 2 秒接收 `session.closed`，未收到确认会报告警告。异常断线或授权失效直接关闭传输。媒体协商、角色分工和事件格式依据 [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc.md)、[迁移](https://developers.openai.com/api/docs/guides/live-migration.md)、[会话](https://developers.openai.com/api/docs/guides/live-conversations.md) 和 [委派](https://developers.openai.com/api/docs/guides/live-delegation.md) 指南。
+
+SDK 执行 `npm ci --ignore-scripts`、`npm test`、`npm run build` 和 `npm run build:site`。转发服务走 [独立验收入口](../server/README.md)。两套性能用例对每种协议预热 10 次，轮换顺序后各测 100 次，使用同一份 6405 字节模拟 SDP。SDK 计时覆盖模拟拨号至挂断，转发服务计时从本地 fetch 发起至完整读取响应，包含模拟身份核验。中位数与第 95 百分位单位为毫秒。两者都没有测量真实网络、模型响应或设备编码。

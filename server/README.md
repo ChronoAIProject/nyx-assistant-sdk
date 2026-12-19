@@ -4,7 +4,30 @@ The Docker service forwards browser Agent Key request, poll, self and Nyx Respon
 
 Install relay dependencies with `npm ci --prefix server`. Run `node server/server.mjs` with `NYXID_ORIGIN`. The default upstream is `https://nyx-api.chrono-ai.fun`. The server listens on `PORT` (8080 by default), with `GET /healthz` for chrono-cd. The relay uses no service secret or database. Browser HTTP requests from any origin can use the supported methods and headers with `credentials: "omit"`. Each site stores its own encrypted child credential and links to the NyxID verification origin.
 
-For temporary calls the relay forwards a multipart SDP offer to the selected OpenAI connection at `realtime/calls`. The browser and provider exchange audio over WebRTC.
+## Temporary OpenAI calls
+
+Deploy this relay before the updated widget. The relay validates the child with `/api/v1/auth/agent-key/self` and binds the exact active user service slug, OpenAI catalog and `_nyxid_via` UUID. Live also checks proxy scope, credential presence and service status. It accepts only POST with JSON on `/api/v1/proxy/s/<slug>/live/sessions?_nyxid_via=<uuid>`. The SDK supplies a WebRTC offer, application instructions and local function definitions. The relay resolves models, limits delegation to Responses functions with sequential calls, and forwards the request to that exact NyxID route. The successful JSON response includes `session.id` and `transport.sdp`. Media flows between browser and provider over WebRTC. The relay never requests camera access.
+
+| Environment | Default | Use |
+|---|---|---|
+| `OPENAI_LIVE_MODEL` | `gpt-live-1.2` | Version for new Live calls when the widget omits the model or chooses `latest`. Use a video-capable, wire-compatible Live version for upgrades. Explicit Live versions are preserved. |
+| `OPENAI_LIVE_RESPONSES_MODEL` | `gpt-6-luna` | Responses model for delegated work. Choose an accessible model supporting functions and images. |
+
+Set these on the relay and restart to change subsequent calls. Existing calls keep their models. The image-only deployment workflow preserves the running environment. Updating either environment value is a separate configuration change. The widget defaults to Live and omits the model ID for `latest`. Direct requests to NyxID bypass both relay defaults. Bot Voice and text requests keep their existing model selection.
+
+The OpenAI service base in NyxID must already include `/v1`, as for Realtime. Check that the selected connection maps `live/sessions` to [OpenAI POST /v1/live/sessions](https://developers.openai.com/api/docs/guides/voice-webrtc.md) and permits both configured models. An older relay or unavailable upstream operation can return 404. A failed call is never retried automatically. Session creation may incur charges before WebRTC connects. [Delegation](https://developers.openai.com/api/docs/guides/live-delegation.md) can add token and sampled image charges.
+
+For local validation, run `npm ci --prefix server --ignore-scripts` then `node --test test/server.test.mjs infra/chrono-cd/deploy.test.mjs`. These tests use loopback and simulated upstreams. They cannot confirm a deployed NyxID mapping, model access or media quality.
+
+### Deprecated OpenAI Realtime path for temporary calls
+
+Keep multipart `realtime/calls` and raw SDP answers available for older widgets and explicit Realtime pins. Live failures never trigger an automatic switch. Upgrading the relay alone leaves v0.3.1 on its default `gpt-realtime`. After deploying the Live relay, upgrade embedded and cached widgets, remove Realtime pins or select `latest`, then verify new calls reach `live/sessions` and receive `session.started`.
+
+[OpenAI schedules shutdown](https://developers.openai.com/api/docs/deprecations/) of `gpt-realtime` and `gpt-realtime-2025-08-28` for 2027-01-20 and recommends `gpt-realtime-2.1` for continued Realtime use. This date applies only to those models. For a temporary rollback to an older relay, first verify model access and pin a supported Realtime model on the widget. This SDK path remains deprecated and offers no live video.
+
+The SDK has no scheduled date for removing this route. Before removal, confirm all supported clients and rollback builds have migrated or reached end of support, verify Live audio, captions, tools, guided tours and hangup on migrated sites, and announce the breaking change. Keep compatibility while any dependency is unknown.
+
+### Bot Voice
 
 The relay also forwards Bot Voice discovery, options, sessions and controls. Browser WebSockets from any origin authenticate with a child credential in the first frame. The relay verifies the child and opens the exact NyxID session stream with its Authorization header. Configure the front proxy to forward WebSocket upgrades.
 

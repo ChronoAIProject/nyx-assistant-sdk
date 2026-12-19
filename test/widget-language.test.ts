@@ -351,7 +351,7 @@ test("refresh restores only a verified scoped draft and panel, keeping voice idl
   }
 });
 
-test("a missing default microphone returns to chat, and a later call can use a plugged-in input", { timeout: 4000 }, async t => {
+test("the widget recovers from missing input, switches camera and composite video, and releases capture", { timeout: 4000 }, async t => {
   const { BrowserAuthorization } = await import("../src/widget-auth.ts");
   const { NyxIDConnection } = await import("../src/connection.ts");
   const connection = NyxIDConnection.fromAgentKey("https://relay.test", "child");
@@ -360,12 +360,19 @@ test("a missing default microphone returns to chat, and a later call can use a p
     connection, identity: { services: [service], scopes: ["proxy"] }, credentialId: "child", access: { services: ["llm-nyx", "llm-openai"], managementUrl: "https://id.test/keys" },
   }));
   t.mock.method(connection, "getAgentIdentity", async () => ({ services: [service], scopes: ["proxy"] }));
-  const requestCall = t.mock.method(connection, "requestService", async () => new Response("v=0\r\n"));
+  const requestCall = t.mock.method(connection, "requestService", async () => Response.json({
+    session: {id: "live_1"}, transport: {type: "webrtc", sdp: "v=0\r\n"},
+  }, {status: 201}));
   let failure = "NotFoundError";
   let pending: Promise<void> | undefined;
   const track = { stop: t.mock.fn() };
   const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
+  const cameraTrack = Object.assign(new EventTarget(), { kind: "video", readyState: "live", stop: t.mock.fn() });
   const capture = t.mock.fn(async (constraints: MediaStreamConstraints) => {
+    if (constraints.video) {
+      assert.equal(constraints.audio, false);
+      return { getTracks: () => [cameraTrack], getVideoTracks: () => [cameraTrack] };
+    }
     assert.ok(constraints.audio);
     assert.equal(typeof constraints.audio === "object" && "deviceId" in constraints.audio, false);
     if (failure) throw new DOMException("Capture failed", failure);
@@ -379,12 +386,22 @@ test("a missing default microphone returns to chat, and a later call can use a p
   class Peer {
     iceGatheringState = "complete";
     localDescription = { sdp: "v=0" };
-    events = { onopen: () => {} };
+    events = { readyState: "open", onopen: () => {}, onmessage: (_event: {data: string}) => {},
+      send: (data: string) => {
+        if (JSON.parse(data).type === "session.close") this.events.onmessage({data: '{"type":"session.closed"}'});
+      } };
     addTrack = addTrack;
+    addTransceiver() {
+      return { currentDirection: "sendonly", sender: { track: null as MediaStreamTrack | null,
+        async replaceTrack(track: MediaStreamTrack | null) { this.track = track; } } };
+    }
     createDataChannel() { return this.events; }
     async createOffer() { return this.localDescription; }
     async setLocalDescription() {}
-    async setRemoteDescription() { this.events.onopen(); }
+    async setRemoteDescription() {
+      this.events.onopen();
+      this.events.onmessage({data: '{"type":"session.started","session":{"id":"live_1"}}'});
+    }
     close() {}
   }
   for (const [object, key, value] of [
@@ -466,7 +483,63 @@ test("a missing default microphone returns to chat, and a later call can use a p
   assert.equal(view.querySelector(".voice-status")!.textContent, "通话中");
   assert.equal(addTrack.mock.calls[0]?.arguments[0], track);
   assert.equal(requestCall.mock.callCount(), 1);
+  assert.equal(cameraTrack.stop.mock.callCount(), 0);
+  const camera = view.querySelector<HTMLButtonElement>(".voice-camera")!;
+  assert.equal(camera.hidden, false);
+  assert.equal(camera.textContent, "共享摄像头");
+  const video = widget.liveVideo!;
+  const states: unknown[] = [];
+  widget.addEventListener("nyx-state", () => states.push(widget.liveVideo?.source));
+  camera.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(camera.getAttribute("aria-pressed"), "true");
+  assert.equal(camera.textContent, "关闭摄像头");
+  assert.equal(states.at(-1), "camera");
+  widget.lang = "en";
+  assert.equal(camera.textContent, "Turn off camera");
+  camera.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(cameraTrack.stop.mock.callCount(), 1);
+  assert.equal(camera.textContent, "Share camera");
+  const borrowed = Object.assign(new EventTarget(), {kind: "video", readyState: "live", stop: t.mock.fn()});
+  await video.setTrack(borrowed as unknown as MediaStreamTrack);
+  assert.equal(camera.textContent, "Stop sharing video");
+  assert.equal(states.at(-1), "host");
+  camera.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(video.hostTrack, null);
+  assert.equal(borrowed.stop.mock.callCount(), 0);
+  assert.equal(requestCall.mock.callCount(), 1);
+  const {shareBothViews} = await import("../examples/web/live-video.ts");
+  const left = {readyState: 4, videoWidth: 1280, videoHeight: 720} as HTMLVideoElement;
+  const right = {readyState: 4, videoWidth: 360, videoHeight: 720} as HTMLVideoElement;
+  const drawImage = t.mock.fn();
+  const canvas = dom.window.HTMLCanvasElement.prototype;
+  const composites: typeof borrowed[] = [];
+  t.mock.method(canvas, "getContext", () => ({fillRect() {}, drawImage}));
+  Object.defineProperty(canvas, "captureStream", { configurable: true, value: (fps: number) => {
+    assert.equal(fps, 10);
+    const track = Object.assign(new EventTarget(), {kind: "video", readyState: "live", stop: t.mock.fn()});
+    composites.push(track);
+    return {getVideoTracks: () => [track]};
+  }});
+  t.after(() => Reflect.deleteProperty(canvas, "captureStream"));
+  const stopFirst = await shareBothViews(widget, left, right);
+  assert.deepEqual(drawImage.mock.calls[0].arguments, [left, 0, 0, 640, 360]);
+  assert.deepEqual(drawImage.mock.calls[1].arguments, [right, 870, 0, 180, 360]);
+  const stopSecond = await shareBothViews(widget, left, right);
+  assert.equal(composites[0].stop.mock.callCount(), 1);
+  await stopFirst();
+  assert.equal(video.hostTrack, composites[1]);
+  await stopSecond();
+  assert.equal(composites[1].stop.mock.callCount(), 1);
+  assert.equal(video.hostTrack, null);
+  await shareBothViews(widget, left, right);
   preference.click();
+  assert.equal(composites[2].stop.mock.callCount(), 1);
+  assert.equal(camera.hidden, true);
+  assert.equal(widget.liveVideo, undefined);
+  assert.equal(video.signal.aborted, true);
   assert.equal(track.stop.mock.callCount(), 3);
   assert.equal(widget.host, host);
   assert.equal(view.querySelector("form")!.hidden, false);

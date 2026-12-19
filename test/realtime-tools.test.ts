@@ -157,3 +157,17 @@ test("a tour lookup requests one silent call to the named page tool", () => {
   assert.equal(tools.tourResponse("quiet").tool_choice, undefined);
   assert.equal(tools.tourResponse({summary:"batch=B1", lookupTool:"_tour_playback"}).tool_choice, undefined);
 });
+
+test("Live routes a shared screenshot to Responses as an image item followed by one continuation", async () => {
+  const {bind} = setup();
+  const image = "data:image/jpeg;base64,/9j/";
+  const tools = bind(() => image);
+  const sent: any[] = [];
+  await tools.respond(response("_page_screenshot", "{}"), event => sent.push(event), "live");
+  assert.equal(sent[0].type, "response.item.create");
+  assert.equal(sent[0].item.call_id, "call1");
+  assert.doesNotMatch(sent[0].item.output, /base64/);
+  assert.deepEqual(sent[1], {type: "response.item.create", item: {type: "message", role: "user",
+    content: [{type: "input_image", image_url: image, detail: "auto"}]}});
+  assert.deepEqual(sent[2], {type: "response.create"});
+});
