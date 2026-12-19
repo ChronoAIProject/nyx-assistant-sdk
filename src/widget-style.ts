@@ -321,7 +321,7 @@ textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
 .voice-actions .voice-end { margin-inline-start: auto; color: #fff; background: #a5343d; border-color: transparent; }
 .voice-end:hover:enabled { background: #892731; }
 .voice-start { color: var(--nyx-accent-text, white); background: var(--_nyx-accent); }
-.voice-mute[aria-pressed="true"] { color: var(--_nyx-paper); background: var(--_nyx-ink); }
+.voice-mute[aria-pressed="true"], .voice-camera[aria-pressed="true"] { color: var(--_nyx-paper); background: var(--_nyx-ink); }
 .voice-talk { touch-action: none; user-select: none; }
 .call-caption { white-space: pre-wrap; }
 .call-caption small { display: block; color: var(--_nyx-muted); font-weight: 600; font-size: .75em; }

@@ -392,6 +392,18 @@
       "edges": []
     },
     {
+      "path": "examples/web/live-video.ts",
+      "owner": "host",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:sdk-tests"
+        }
+      ]
+    },
+    {
       "path": "examples/web/serve.mjs",
       "owner": "host",
       "surface": "product",
@@ -605,6 +617,30 @@
     },
     {
       "path": "src/index.ts",
+      "owner": "sdk",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:sdk-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/live-session.ts",
+      "owner": "sdk",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:sdk-tests"
+        }
+      ]
+    },
+    {
+      "path": "src/live-video.ts",
       "owner": "sdk",
       "surface": "product",
       "cost": "unmeasured",
@@ -897,6 +933,18 @@
       "surface": "product",
       "cost": "unmeasured",
       "edges": []
+    },
+    {
+      "path": "test/temporary-call.test.ts",
+      "owner": "sdk-tests",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:sdk-tests"
+        }
+      ]
     },
     {
       "path": "test/voice.test.ts",

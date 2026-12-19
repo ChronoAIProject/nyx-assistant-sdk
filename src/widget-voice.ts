@@ -36,6 +36,10 @@ export class WidgetVoice {
   #timer?: number;
   #muted = false;
   get open() { return this.#visible; }
+  get liveVideo() { return this.#call instanceof TemporaryCall ? this.#call.liveVideo : undefined; }
+  stopVideo() {
+    void this.liveVideo?.setTrack(null).catch(() => {});
+  }
 
   constructor(root: HTMLElement, toggle: HTMLButtonElement, chat: HTMLElement, text: (key: MessageKey, value?: string) => string, changed: () => void) {
     this.#root = root;
@@ -62,6 +66,7 @@ export class WidgetVoice {
       <div class="voice-actions">
         <button type="button" class="voice-start" data-label="voiceStart" hidden></button>
         <button type="button" class="voice-mute" hidden></button>
+        <button type="button" class="voice-camera" hidden></button>
         <button type="button" class="voice-share" hidden></button>
         <button type="button" class="voice-talk" data-label="voiceTalk" hidden></button>
         <button type="button" class="voice-end" data-label="voiceEnd" hidden></button>
@@ -87,6 +92,12 @@ export class WidgetVoice {
       finally { button.disabled = false; }
     };
     const share = this.#el<HTMLButtonElement>(".voice-share");
+    this.#el(".voice-camera").onclick = async () => {
+      const call = this.#call;
+      if (!(call instanceof TemporaryCall) || !call.liveVideo) return;
+      try { await call.toggleCamera(); if (call === this.#call) this.#setStatus("voiceLive"); }
+      catch { if (call === this.#call) this.#setStatus("videoUnavailable"); }
+    };
     share.onclick = async () => {
       const call = this.#call;
       if (!(call instanceof TemporaryCall)) return;
@@ -158,6 +169,12 @@ export class WidgetVoice {
     this.localize();
   }
   localize() {
+    const camera = this.#el(".voice-camera");
+    const video = this.liveVideo;
+    camera.hidden = !video;
+    camera.setAttribute("aria-pressed", String(!!video?.source));
+    camera.textContent = this.#text(video?.source === "host" ? "stopVideo" : video?.source === "camera" ? "stopCamera" :
+      this.#call instanceof TemporaryCall && this.#call.requestingCamera ? "cancelCamera" : "shareCamera");
     const sharing = this.#call instanceof TemporaryCall && !!this.#call.screenshots?.active;
     this.#el(".voice-share").textContent = this.#text(sharing ? "stopShare" : "shareTab");
     this.#el(".voice-share").setAttribute("aria-pressed", String(sharing));
@@ -330,12 +347,18 @@ export class WidgetVoice {
       }
       this.#setStatus("voiceLive");
       this.#el(".voice-talk").hidden = !pcm || muted || inputMuted;
+      if (this.liveVideo) this.#changed();
     };
     const failed = (error: unknown) => { if (this.#call === call) void this.#finish(error); };
     const call: TemporaryCall | WidgetCall = selected
       ? new TemporaryCall(this.#connection!, selected, live, (id, speaker, text) => {
           if (this.#call === call) this.#renderCaptions([{ id, speaker, text }]);
-        }, failed, this.#app, this.#identity, () => this.localize())
+        }, failed, this.#app, this.#identity, () => {
+          if (this.#call === call) { this.localize(); this.#changed(); }
+        }, error => {
+          if (this.#call === call) this.#error(error);
+          else if (error.key === "voiceCloseUnconfirmed") console.warn(this.#text(error.key));
+        })
       : new WidgetCall(this.#connection!, bot!.service, snapshot => {
           if (this.#call !== call) return;
           this.#renderCaptions(snapshot.captions ?? []);
@@ -393,18 +416,21 @@ export class WidgetVoice {
     const call = this.#call;
     if (!call) return this.#ending;
     this.#call = undefined;
+    this.#el(".voice-camera").hidden = true;
     this.#el(".voice-share").hidden = true;
     this.#el(".voice-end").hidden = this.#el(".voice-talk").hidden = true;
     clearInterval(this.#timer);
     this.#el(".voice-mute").hidden = this.#el(".voice-time").hidden = true;
     this.#el(".voice-back").hidden = false;
     delete this.#root.dataset.call;
+    const load = this.#load;
     const ending = this.#ending = call.end();
+    this.#changed();
     try { await ending; }
     catch (endError) { error ??= endError; }
     finally { this.#ending = undefined; }
     this.#select(".voice-bot").disabled = this.#select(".voice-provider").disabled = false;
-    if (this.#visible) {
+    if (this.#visible && load === this.#load) {
       this.#ready();
       if (error) {
         this.#el(".voice-settings").hidden = false;

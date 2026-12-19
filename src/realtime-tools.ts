@@ -106,10 +106,13 @@ export class RealtimeTools {
     return this.#page.invoke(name, args, this.#signal);
   }
 
-  respond(response: unknown, send: (event: object) => void) {
+  respond(response: unknown, send: (event: object) => void, protocol: "realtime" | "live" = "realtime") {
     const parsed = completed.safeParse(response);
     if (!parsed.success) return this.#queue;
-    const calls = parsed.data.output.filter(item => item.type === "function_call" && item.status === "completed" &&
+    const live = protocol === "live";
+    const create = live ? "response.item.create" : "conversation.item.create";
+    const calls = parsed.data.output.filter(item => item.type === "function_call" &&
+      (item.status === "completed" || (live && item.status === undefined)) &&
       typeof item.call_id === "string" && item.call_id && typeof item.name === "string" && typeof item.arguments === "string");
     this.#queue = this.#queue.then(async () => {
       let answered = false;
@@ -134,10 +137,10 @@ export class RealtimeTools {
         }
         catch { result = { ok: false, code: "outcome_unknown", message: "Could not confirm the tool result." }; }
         if (this.#signal.aborted) return;
-        send({ type: "conversation.item.create", item: { type: "function_call_output",
+        send({ type: create, item: { type: "function_call_output",
           call_id: call.call_id, output: JSON.stringify(result) } });
-        if (image) send({type: "conversation.item.create", item: {type: "message", role: "user",
-          content: [{type: "input_image", image_url: image}]}});
+        if (image) send({type: create, item: {type: "message", role: "user",
+          content: [{type: "input_image", image_url: image, ...(live && {detail: "auto"})}]}});
         answered = true;
       }
       if (answered) send({ type: "response.create" });
