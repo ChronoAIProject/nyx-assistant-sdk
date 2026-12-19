@@ -11,7 +11,7 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 在 HTML 加入一行脚本，页面会出现「Nyx 助手」按钮。脚本也随 npm 包提供，可复制 `browser/nyx-widget.js` 到自己的静态站点。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.3.1/browser/nyx-widget.js" data-proxy="/"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.0/browser/nyx-widget.js" data-proxy="/"></script>
 ```
 
 `data-proxy="/"` 使用本站已有授权的 NyxID 服务代理，网页示例包含一个只监听本机的实现。完全静态的站点可将该属性替换为 `data-nyxid="https://你的-NyxID-地址"`，用户选择聊天方式后，在 NyxID 核对授权码并批准已有 Key。登录页与 API 分属不同站点时，设置 `data-verification-origin` 为登录页的源。独立转发服务部署于 chrono-cd，使用 `data-nyxid` 指向服务地址，并设置 `data-verification-origin="https://nyxid.ai"`。任意来源的页面均可接入转发服务。网页挂件和 `BrowserAuthorization` 默认记住本次登录。同一浏览器再次打开页面或刷新时，挂件会自动核验并恢复。显式设置 `data-storage="memory"`（自建 UI 传 `credentialStorage: null`）可仅在当前页面使用授权。默认模式在缺少 Web Locks、Web Crypto 或无法访问本地存储时使用内存。同源标签页按站点配置依次连接并复用已保存的授权。挂件通过 Web Crypto 的 AES-GCM 加密子凭据，密文保存在站点 localStorage，不可导出的密钥存于该源的 IndexedDB。浏览器恢复时先迁移 alpha.4 的明文记录，再向 NyxID 核验。能在同源运行的脚本仍然可以使用已授权的凭据。断开授权会撤销当前子凭据并通知同源标签页。
@@ -39,13 +39,13 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 | `gpt-live-1`、`gpt-live-1.1` | 按指定版本创建语音会话 | 关闭 |
 | `gpt-realtime`、`gpt-realtime-2.1` 等 Realtime 版本 | **已弃用**，显式指定时仍使用 multipart 和 Realtime 事件 | 关闭 |
 
-**迁移临时通话。** SDK 已弃用临时通话的 OpenAI Realtime 路径，尚未设定移除日期。上文 v0.3.1 的 CDN 示例仍默认请求 `gpt-realtime`，只升级转发服务无法迁移旧挂件。更新挂件后，移除脚本或元素上的 Realtime 固定值或改用 `data-voice-model="latest"`，重新拨号并验证双向语音、字幕、页面工具和导览。Live 失败时不会自动回退到 Realtime。
+**迁移临时通话。** SDK 已弃用临时通话的 OpenAI Realtime 路径，尚未设定移除日期。固定使用 v0.3.1 的站点仍默认请求 `gpt-realtime`，只升级转发服务无法迁移旧挂件。更新挂件后，移除脚本或元素上的 Realtime 固定值或改用 `data-voice-model="latest"`，重新拨号并验证双向语音、字幕、页面工具和导览。Live 失败时不会自动回退到 Realtime。
 
 [OpenAI 的停用公告](https://developers.openai.com/api/docs/deprecations/)列出 `gpt-realtime` 和 `gpt-realtime-2025-08-28` 将于 2027-01-20 停用，建议仍需 Realtime 的用户改用 `gpt-realtime-2.1`。该日期只涉及这两个模型，未宣布整个 Realtime API 停用。固定到 `gpt-realtime-2.1` 仍走 SDK 已弃用的路径。
 
 Live 使用同一条已选 OpenAI 连接处理语音和 Responses 委派。转发服务默认使用 `gpt-6-luna` 处理委派，用于调用已登记的页面工具、导览和获准的 Nyx 服务。模型访问失败时会显示错误，不自动重拨或切换连接。文字聊天和持久 Bot 的模型、权限和会话独立。语音、委派和图像输入可能分别计费。
 
-拨号只申请麦克风。使用 HTTPS 或 localhost，并确保浏览器支持 WebRTC 和 H.264。接通后点击「共享摄像头」才请求视频。可取消等待，拒绝后仍能通话。点击「关闭摄像头」停止本机视频，语音继续，静音只影响麦克风。摄像头默认不记忆授权偏好。收起面板会停止实时视频，挂断、断开授权、离开页面或移除挂件会释放通话媒体。「共享本页画面」仍是独立授权的按需截图。
+拨号只申请麦克风。使用 HTTPS 或 localhost，并确保浏览器支持 WebRTC 和 H.264。接通后点击「共享摄像头」才请求视频。可取消等待，拒绝后仍能通话。通话面板实时显示共享画面，前置摄像头只在本地镜像显示。点击「关闭摄像头」停止本机视频，语音继续，静音只影响麦克风。摄像头默认不记忆授权偏好。收起面板会停止实时视频，挂断、断开授权、离开页面或移除挂件会释放通话媒体。「共享本页画面」仍是独立授权的按需截图。
 
 **本 SDK 在每次 Live 通话中最多同时发送一条视频轨道。** 摄像头和宿主视频复用同一个发送器。可反复切换来源，无需重新拨号。OpenAI 会采样并缩放画面，可能漏掉小字或短暂动作。每次委派最多可自动带上 8 帧。停止共享会停止新画面，之前的图像仍可能在会话或短时缓冲中。只共享已获允许的内容。
 
@@ -103,7 +103,7 @@ stopButton.onclick = () => void stop().catch(showError);
 普通文章页只需在脚本上加一个 `data-page-guide` 属性。SDK 从 `main`（或 `role="main"`、`article`）读取正文、标题和选区，自动注册 `read_page`、`read_view` 和 `show_scene`。读者选文字或语音授权后就能提问。临时语音通话自带导览提示词、按请求开始或暂停、滚动后的段落提示，以及读者主动共享标签页后的画面读取。含语义标题的页面无需编写工具或提示词。
 
 ```html
-<script defer data-page-guide src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.3.1/browser/nyx-widget.js"></script>
+<script defer data-page-guide src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.0/browser/nyx-widget.js"></script>
 ```
 
 要把业务卡片加入导读，可在元素上设置 `data-nyx-guide-target="卡片标题"`。在 `nyx-ready` 中追加业务工具，或使用下列属性补充提示词。设置 `data-voice-screenshot="false"` 可关闭共享入口，`data-voice-tour="false"` 可关闭连续讲解。
@@ -231,7 +231,7 @@ npm pack
 接入方也可以安装已经发布的固定版本。
 
 ```sh
-npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.3.1/chronoai-nyx-assistant-sdk-0.3.1.tgz
+npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.4.0/chronoai-nyx-assistant-sdk-0.4.0.tgz
 ```
 
 运行端需要 Fetch、Web Streams、Web Crypto 和 AbortSignal.any。应用可以使用自己的聊天界面。
