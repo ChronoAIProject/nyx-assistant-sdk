@@ -42,6 +42,3 @@ The template supports the Z3 solver bundled with the pinned Verus package. `veru
 Read the original `stderr` from your project's failed Verus operation. If the loader reports missing libraries for Z3, use a compatible OS image with those libraries. The template has no custom solver path option. Keep environment isolation and the pinned package intact.
 
 Rerun the same check on the same source and confirm that the proof actually ran, succeeded and verified the expected items. A skipped operation or zero verified items cannot confirm recovery.
-
-
-
