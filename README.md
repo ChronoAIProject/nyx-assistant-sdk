@@ -110,7 +110,7 @@ stopButton.onclick = () => void stop().catch(showError);
 
 `data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。`data-voice-name` 指定语音助手的显示和自称名称。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
 
-宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。频率与详情查询由宿主页控制。返回 `{summary, lookupTool}` 时，SDK 在这一轮静默调用指定的已注册页面工具。下一轮语音可以使用返回的详情。
+宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。宿主页控制更新频率并可通过 `{summary, lookupTool}` 指定已注册的页面工具。Live 通过提示请求模型静默查询，委派使用 `tool_choice: "auto"`，不保证模型会调用该工具或保持静默。固定使用 Realtime 时，SDK 为这一轮指定该工具并请求仅输出文本。查询成功后，下一轮语音可以使用返回的详情。
 
 ```html
 <nyx-assistant data-instructions="你是这个工单页面的助手。"

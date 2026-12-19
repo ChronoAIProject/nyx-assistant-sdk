@@ -383,6 +383,8 @@ test("the widget recovers from missing input, switches camera and composite vide
   t.mock.method(window, "setInterval", setInterval);
   t.mock.method(window, "setTimeout", setTimeout);
   const addTrack = t.mock.fn();
+  const sender = { track: null as MediaStreamTrack | null,
+    async replaceTrack(track: MediaStreamTrack | null) { this.track = track; } };
   class Peer {
     iceGatheringState = "complete";
     localDescription = { sdp: "v=0" };
@@ -392,8 +394,7 @@ test("the widget recovers from missing input, switches camera and composite vide
       } };
     addTrack = addTrack;
     addTransceiver() {
-      return { currentDirection: "sendonly", sender: { track: null as MediaStreamTrack | null,
-        async replaceTrack(track: MediaStreamTrack | null) { this.track = track; } } };
+      return { currentDirection: "sendonly", sender };
     }
     createDataChannel() { return this.events; }
     async createOffer() { return this.localDescription; }
@@ -510,6 +511,38 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(video.hostTrack, null);
   assert.equal(borrowed.stop.mock.callCount(), 0);
   assert.equal(requestCall.mock.callCount(), 1);
+  for (const failure of ["rejected", "ended"]) {
+    await t.test(`Cancel cannot start capture after a host swap fails (${failure})`, async t => {
+      const permission = Promise.withResolvers<void>();
+      const late = Object.assign(new EventTarget(), {kind: "video", readyState: "live", stop: t.mock.fn()});
+      capture.mock.mockImplementationOnce(async () => {
+        await permission.promise;
+        return { getTracks: () => [late], getVideoTracks: () => [late] };
+      });
+      camera.click();
+      assert.equal(camera.textContent, "Cancel camera");
+      const cancel = camera.onclick!;
+      const requests = capture.mock.callCount();
+      const host = Object.assign(new EventTarget(), {kind: "video", readyState: "live", stop: t.mock.fn()});
+      if (failure === "rejected") t.mock.method(sender, "replaceTrack", async () => { throw Error("swap failed"); });
+      const swap = video.setTrack(host as unknown as MediaStreamTrack);
+      if (failure === "ended") host.readyState = "ended";
+      await assert.rejects(swap);
+      const label = camera.textContent;
+      // Deliver the action that was displayed when the user chose Cancel.
+      await cancel.call(camera, new dom.window.MouseEvent("click"));
+      permission.resolve();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      assert.equal(capture.mock.callCount(), requests, "Cancel must never request a second stream");
+      assert.equal(label, "Share camera");
+      assert.equal(camera.textContent, "Share camera");
+      assert.equal(camera.getAttribute("aria-pressed"), "false");
+      assert.equal(late.stop.mock.callCount(), 1);
+      assert.equal(host.stop.mock.callCount(), 0);
+      assert.equal(video.source, null);
+      assert.equal(sender.track, null);
+    });
+  }
   const {shareBothViews} = await import("../examples/web/live-video.ts");
   const left = {readyState: 4, videoWidth: 1280, videoHeight: 720} as HTMLVideoElement;
   const right = {readyState: 4, videoWidth: 360, videoHeight: 720} as HTMLVideoElement;
