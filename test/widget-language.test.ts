@@ -407,6 +407,11 @@ test("the widget recovers from missing input, switches camera and composite vide
   }
   for (const [object, key, value] of [
     [globalThis, "RTCPeerConnection", Peer], [globalThis, "Option", dom.window.Option],
+    [globalThis, "MediaStream", class {
+      tracks: MediaStreamTrack[];
+      constructor(tracks: MediaStreamTrack[]) { this.tracks = tracks; }
+      getVideoTracks() { return this.tracks; }
+    }],
     [globalThis, "Audio", class { pause() {} }], [navigator, "mediaDevices", { getUserMedia: capture }],
   ] as const) {
     const original = Object.getOwnPropertyDescriptor(object, key);
@@ -486,6 +491,9 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(requestCall.mock.callCount(), 1);
   assert.equal(cameraTrack.stop.mock.callCount(), 0);
   const camera = () => view.querySelector<HTMLButtonElement>(".voice-camera")!;
+  const preview = view.querySelector<HTMLVideoElement>(".voice-preview")!;
+  assert.ok(preview?.hidden, "audio-only calls have no preview");
+  const previewTrack = () => (preview.srcObject as MediaStream | null)?.getVideoTracks()[0];
   assert.equal(camera().hidden, false);
   assert.equal(camera().textContent, "共享摄像头");
   const video = widget.liveVideo!;
@@ -497,12 +505,20 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(stopCamera.getAttribute("aria-pressed"), "true");
   assert.equal(stopCamera.textContent, "关闭摄像头");
   assert.equal(states.at(-1), "camera");
+  assert.equal(preview.hidden, false);
+  assert.ok(preview.muted && preview.playsInline && preview.autoplay);
+  assert.equal(previewTrack(), cameraTrack);
+  assert.equal(preview.classList.contains("mirrored"), true);
+  const cameraStream = preview.srcObject;
   widget.lang = "en";
+  assert.equal(preview.srcObject, cameraStream);
   assert.equal(camera(), stopCamera);
   assert.equal(stopCamera.textContent, "Turn off camera");
   stopCamera.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(cameraTrack.stop.mock.callCount(), 1);
+  assert.ok(preview.hidden);
+  assert.equal(preview.srcObject, null);
   assert.equal(camera().textContent, "Share camera");
   const borrowed = Object.assign(new EventTarget(), {kind: "video", readyState: "live", stop: t.mock.fn()});
   const share = camera();
@@ -514,6 +530,8 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(video.hostTrack, borrowed, "a pending Share gesture cannot stop the new source");
   assert.equal(camera().textContent, "Stop sharing video");
   assert.equal(states.at(-1), "host");
+  assert.equal(previewTrack(), borrowed);
+  assert.equal(preview.classList.contains("mirrored"), false);
   camera().click();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(video.hostTrack, null);
@@ -529,6 +547,7 @@ test("the widget recovers from missing input, switches camera and composite vide
     camera().click();
     const cancel = camera();
     assert.equal(cancel.textContent, "Cancel camera");
+    assert.ok(preview.hidden);
     return { permission, late, cancel, requests: capture.mock.callCount() };
   };
   for (const failure of ["rejected", "ended"]) {
@@ -617,12 +636,15 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(composites[0].stop.mock.callCount(), 1);
   await stopFirst();
   assert.equal(video.hostTrack, composites[1]);
+  assert.equal(previewTrack(), composites[1]);
   await stopSecond();
   assert.equal(composites[1].stop.mock.callCount(), 1);
   assert.equal(video.hostTrack, null);
   await shareBothViews(widget, left, right);
   preference.click();
   assert.equal(composites[2].stop.mock.callCount(), 1);
+  assert.ok(preview.hidden);
+  assert.equal(preview.srcObject, null);
   assert.equal(camera().hidden, true);
   assert.equal(widget.liveVideo, undefined);
   assert.equal(video.signal.aborted, true);

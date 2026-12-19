@@ -63,6 +63,7 @@ export class WidgetVoice {
         <a class="voice-key" data-label="openVoiceKey" hidden target="_blank" rel="noopener noreferrer"></a>
         <button type="button" class="voice-retry" data-label="refreshBots"></button>
       </div>
+      <video class="voice-preview" autoplay muted playsinline hidden></video>
       <div class="voice-actions">
         <button type="button" class="voice-start" data-label="voiceStart" hidden></button>
         <button type="button" class="voice-mute" hidden></button>
@@ -166,6 +167,19 @@ export class WidgetVoice {
     const current = this.#el<HTMLButtonElement>(".voice-camera");
     const call = this.#call instanceof TemporaryCall ? this.#call : undefined;
     const video = call?.liveVideo;
+    const preview = this.#el<HTMLVideoElement>(".voice-preview");
+    const track = call?.previewTrack;
+    const stream = preview.srcObject as MediaStream | null;
+    if (track) {
+      preview.muted = true;
+      preview.setAttribute("aria-label", this.#text("you"));
+      preview.classList.toggle("mirrored", video?.source === "camera" && track.getSettings?.().facingMode !== "environment");
+      if (stream?.getVideoTracks()[0] !== track) preview.srcObject = new MediaStream([track]);
+      preview.hidden = false;
+    } else if (stream) {
+      preview.hidden = true;
+      preview.srcObject = null;
+    }
     if (!call || !video) {
       current.hidden = true;
       current.onclick = null;
