@@ -6,6 +6,27 @@
 
 SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选条件。自由对话需要在「Nyx 助手」中授权 NyxID。连接成功后，首页和助手中会显示已授权的服务及对应 Key 的权限管理入口。两者使用同一组宿主工具，开启只读模式后会拒绝写入。[中文官网](https://chronoaiproject.github.io/nyx-assistant-sdk/zh/) · [English](https://chronoaiproject.github.io/nyx-assistant-sdk/en/)
 
+## 选择 v0.4.0 的接入方式
+
+先在官网点「切到待处理」，工单应从 3 行变成 2 行。打开只读模式，再点「切到已关闭」，应看到 `read_only`，筛选仍为待处理，原来的两行保留。这里用固定回复驱动真实工具，不需要登录。自由对话需要另外在 NyxID 批准服务，可能消耗模型额度，宿主仍须逐次检查工具权限。
+
+| 需要的界面 | 初始化与第一次检查 |
+| --- | --- |
+| 悬浮入口 | 按下节加载一次[浏览器脚本](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.4.0/nyx-widget.js)。空页面会出现一个「Nyx 助手」按钮，打开后可见连接提示。 |
+| 在指定区域放聊天面板 | 用[下方安装命令](#接入当前页面)安装发行包，从 `@chronoai/nyx-assistant-sdk/widget` 导入 `NyxAssistantElement`。只注册一次 `nyx-assistant`，创建元素，设置 `layout="embedded"`、连接参数和 `context`，添加 `nyx-ready` 监听器，再挂到目标容器。应只看到内嵌面板，无需再加载自动挂件脚本。 |
+| 完全自有界面 | 从包根导入 `AssistantHost`，为每个窗口和身份传入服务适配器及状态回调，登记工具。用工单示例登记并调用 `read_filter` 对照实际行数，再试写入与只读拒绝。核心模块不生成界面。 |
+
+两种挂件都可在 `nyx-ready` 回调中用 `event.detail.host` 注册工具。使用托管转发服务前先登记页面来源。仅显示入口或安装成功，不能证明服务已授权。
+
+[发行页](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/tag/v0.4.0)提供两个附件。下方的 `npm install` 从完整 URL 下载压缩包，包名供安装后导入使用。公共 npm 源按包名查询这一版时返回 404。下载后可用 `sha256sum 文件名` 核对。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `nyx-widget.js` | `6ede302e11566eb872efb528dd0e9dab38aeca08b1d8391e11571fc3f30d1c7e` |
+| `chronoai-nyx-assistant-sdk-0.4.0.tgz` | `32e59b8b7f6687502dd03b28c7e1b02faef4cb3b672a46708d778724c0031169` |
+
+旧版请在[标签列表](https://github.com/ChronoAIProject/nyx-assistant-sdk/tags)打开所用版本的 README、示例和导出清单，例如 [v0.2.0](https://github.com/ChronoAIProject/nyx-assistant-sdk/tree/v0.2.0#readme)。
+
 ## 给静态网页添加聊天挂件
 
 在 HTML 加入一行脚本，页面会出现「Nyx 助手」按钮。脚本也随 npm 包提供，可复制 `browser/nyx-widget.js` 到自己的静态站点。
