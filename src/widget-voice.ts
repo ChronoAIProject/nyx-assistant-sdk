@@ -239,7 +239,7 @@ export class WidgetVoice {
   }
   async #chooseTemporary(services: Service[]) {
     this.#temporary = services;
-    this.#el(".voice-name").textContent = this.#app?.name || this.#text("temporaryVoice");
+    this.#el(".voice-name").textContent = this.#app?.displayName || this.#app?.name || this.#text("temporaryVoice");
     const select = this.#select(".voice-provider");
     select.replaceChildren(...services.map(s => new Option(s.label + " · " + s.id.slice(0, 8), s.id)));
     if (services.length === 1) return this.#start();
