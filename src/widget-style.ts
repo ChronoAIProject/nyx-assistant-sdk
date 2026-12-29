@@ -54,12 +54,14 @@ button:focus-visible, a:focus-visible {
 .launch {
   display: inline-flex;
   width: max-content;
+  max-width: calc(100vw - 32px);
   align-items: center;
   gap: .55em;
   min-height: max(36px, 2.45em);
   padding: .4em .95em;
   box-shadow: 0 2px 8px #0002;
 }
+.launch-label, .title-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .bubble {
   display: inline-block;
   flex: none;
@@ -128,6 +130,9 @@ header {
   border-bottom: 1px solid var(--_nyx-line);
 }
 header h2 {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
   font-family: var(--nyx-control-font, inherit);
   font-size: 1em;
   font-weight: 650;
@@ -259,7 +264,7 @@ textarea::placeholder { color: var(--_nyx-muted); opacity: 1; }
   box-shadow: 0 7px 25px #0003;
 }
 :host([appearance="console"]) header { padding: .45em .55em .2em .8em; border: 0; gap: .2em; }
-:host([appearance="console"]) header h2 { display: flex; align-items: center; gap: .55em; font-size: 1em; }
+:host([appearance="console"]) header h2 { align-items: center; gap: .55em; font-size: 1em; }
 :host([appearance="console"]) .controls { padding: .55em .75em .75em; }
 :host([appearance="console"]) .settings-toggle { font-weight: 500; font-size: .85em; }
 :host([appearance="console"]) .close { min-width: 32px; min-height: 32px; font-size: 1.2em; }

@@ -6,17 +6,67 @@
 
 SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选条件。自由对话需要在「Nyx 助手」中授权 NyxID。连接成功后，首页和助手中会显示已授权的服务及对应 Key 的权限管理入口。两者使用同一组宿主工具，开启只读模式后会拒绝写入。[中文官网](https://chronoaiproject.github.io/nyx-assistant-sdk/zh/) · [English](https://chronoaiproject.github.io/nyx-assistant-sdk/en/)
 
+## 选择 v0.4.1 的接入方式
+
+先在官网点「切到待处理」，工单应从 3 行变成 2 行。打开只读模式，再点「切到已关闭」，应看到 `read_only`，筛选仍为待处理，原来的两行保留。这里用固定回复驱动真实工具，不需要登录。自由对话需要另外在 NyxID 批准服务，可能消耗模型额度，宿主仍须逐次检查工具权限。
+
+| 需要的界面 | 初始化与第一次检查 |
+| --- | --- |
+| 悬浮入口 | 按下节加载一次[浏览器脚本](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.4.1/nyx-widget.js)。空页面会出现一个「Nyx 助手」按钮，打开后可见连接提示。 |
+| 在指定区域放聊天面板 | 用[下方安装命令](#接入当前页面)安装发行包，从 `@chronoai/nyx-assistant-sdk/widget` 导入 `NyxAssistantElement`。只注册一次 `nyx-assistant`，创建元素，设置 `layout="embedded"`、连接参数和 `context`，添加 `nyx-ready` 监听器，再挂到目标容器。应只看到内嵌面板，无需再加载自动挂件脚本。 |
+| 完全自有界面 | 从包根导入 `AssistantHost`，为每个窗口和身份传入服务适配器及状态回调，登记工具。用工单示例登记并调用 `read_filter` 对照实际行数，再试写入与只读拒绝。核心模块不生成界面。 |
+
+两种挂件都可在 `nyx-ready` 回调中用 `event.detail.host` 注册工具。使用托管转发服务前先登记页面来源。仅显示入口或安装成功，不能证明服务已授权。
+
+[发行页](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/tag/v0.4.1)提供两个附件及其 SHA-256。下方的 `npm install` 从完整 URL 下载压缩包，包名供安装后导入使用。下载后可用 `sha256sum 文件名` 核对。
+
+| 文件 | SHA-256 |
+| --- | --- |
+| `nyx-widget.js` | `3e3d4bc3a8f17865989ad30d2260961f3f971727d49c2b059ad66013bbbc35f9` |
+| `chronoai-nyx-assistant-sdk-0.4.1.tgz` | 见 [v0.4.1 附件摘要](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/tag/v0.4.1)。压缩包内含本文件。 |
+
+旧版请在[标签列表](https://github.com/ChronoAIProject/nyx-assistant-sdk/tags)打开所用版本的 README、示例和导出清单，例如 [v0.2.0](https://github.com/ChronoAIProject/nyx-assistant-sdk/tree/v0.2.0#readme)。
+
 ## 给静态网页添加聊天挂件
 
 在 HTML 加入一行脚本，页面会出现「Nyx 助手」按钮。脚本也随 npm 包提供，可复制 `browser/nyx-widget.js` 到自己的静态站点。
 
 ```html
-<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.0/browser/nyx-widget.js" data-proxy="/"></script>
+<script defer src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.1/browser/nyx-widget.js" data-proxy="/"></script>
 ```
 
 `data-proxy="/"` 使用本站已有授权的 NyxID 服务代理，网页示例包含一个只监听本机的实现。完全静态的站点可将该属性替换为 `data-nyxid="https://你的-NyxID-地址"`，用户选择聊天方式后，在 NyxID 核对授权码并批准已有 Key。登录页与 API 分属不同站点时，设置 `data-verification-origin` 为登录页的源。独立转发服务部署于 chrono-cd，使用 `data-nyxid` 指向服务地址，并设置 `data-verification-origin="https://nyxid.ai"`。任意来源的页面均可接入转发服务。网页挂件和 `BrowserAuthorization` 默认记住本次登录。同一浏览器再次打开页面或刷新时，挂件会自动核验并恢复。显式设置 `data-storage="memory"`（自建 UI 传 `credentialStorage: null`）可仅在当前页面使用授权。默认模式在缺少 Web Locks、Web Crypto 或无法访问本地存储时使用内存。同源标签页按站点配置依次连接并复用已保存的授权。挂件通过 Web Crypto 的 AES-GCM 加密子凭据，密文保存在站点 localStorage，不可导出的密钥存于该源的 IndexedDB。浏览器恢复时先迁移 alpha.4 的明文记录，再向 NyxID 核验。能在同源运行的脚本仍然可以使用已授权的凭据。断开授权会撤销当前子凭据并通知同源标签页。
 
 `data-services` 用逗号分隔此应用的基础服务，默认是 `llm-nyx,chrono-llm-public`。设置为 `@key` 时，挂件使用用户在 NyxID 授权页选择的 Agent Key 原有服务授权，适合同时接入 Bot Voice 等具体连接。`data-key-source="new"` 在 NyxID 授权页预填创建专用 Key，默认申请应用专用 Key，指定 `data-key-source="existing"` 可预选已有 Key。批准后的实际权限由挂件按此服务列表核验。未完成的申请保存在当前标签页，刷新后点连接可以继续原申请。自有 UI 可从 `@chronoai/nyx-assistant-sdk/agent-key` 导入 `BrowserAuthorization`，传入 NyxID 的 `base`、登录页 `verificationOrigin`、`services` 和 `clientLabel`；`connect(signal, showLink)` 提供授权链接，`restore(signal)` 恢复并核验已存凭据。返回的 `connection` 可直接创建聊天适配器，`access.services` 和 `access.managementUrl` 分别是已核验的服务列表和当前 Key 的管理地址。
+
+### 指定助手名称和读法
+
+从 v0.4.1 起，可为单个挂件指定名称。未配置时保留原有显示和语音行为。以下两种方式任选其一。
+
+自托管 `browser/nyx-widget.js` 时，在脚本上配置名称。脚本挂载时将配置复制到元素一次。
+
+```html
+<script defer src="/nyx-widget.js" data-proxy="/"
+  data-assistant-name="Atlas-Ω" data-voice-name="Atlas Omega"></script>
+```
+
+模块方式在注册后为每个实例单独设置，等效于在 `<nyx-assistant>` 上写这两个属性。
+
+```js
+import { NyxAssistantElement } from "@chronoai/nyx-assistant-sdk/widget";
+customElements.define("nyx-assistant", NyxAssistantElement);
+const widget = new NyxAssistantElement();
+widget.dataset.proxy = "/";
+widget.assistantName = "Atlas-Ω";
+widget.voiceName = "Atlas Omega";
+document.body.append(widget);
+```
+
+入口和面板标题显示 Atlas-Ω。中文输入提示为「给 Atlas-Ω 发消息…」，英文为「Message Atlas-Ω…」。读屏时入口、对话框、输入框和助手消息使用 Atlas Omega。临时通话显示 Atlas-Ω，模型收到的自称读法为 Atlas Omega。未提供读法时沿用显示名。两个值都去掉首尾空白，仅空白等同未设置。
+
+运行时修改元素会立即更新文字界面和读屏标签，保留现有草稿和消息正文。文字模型从下一次请求、临时语音从下一次拨号起收到新的自称提示。名称会随提示发送，请使用可公开的名称。清空 `assistantName` 即恢复「Nyx 助手」或「Nyx Assistant」，此时单独的 `voiceName` 只用于临时通话。两个名称均不改变持久 Bot、NyxID、服务路由、设备权限或会话归属。
+
+从 v0.3.1 升级且要保留当时的默认临时通话协议和模型，可在脚本或元素上设置 `data-voice-model="gpt-realtime"`，模块接入时设置 `widget.dataset.voiceModel = "gpt-realtime"`。已有明确的 Realtime 模型设置时沿用原值。v0.4.1 与 v0.4.0 一样，未指定模型时默认使用 Live。
 
 ### 挂件语音通话
 
@@ -103,12 +153,12 @@ stopButton.onclick = () => void stop().catch(showError);
 普通文章页只需在脚本上加一个 `data-page-guide` 属性。SDK 从 `main`（或 `role="main"`、`article`）读取正文、标题和选区，自动注册 `read_page`、`read_view` 和 `show_scene`。读者选文字或语音授权后就能提问。临时语音通话自带导览提示词、按请求开始或暂停、滚动后的段落提示，以及读者主动共享标签页后的画面读取。含语义标题的页面无需编写工具或提示词。
 
 ```html
-<script defer data-page-guide src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.0/browser/nyx-widget.js"></script>
+<script defer data-page-guide src="https://cdn.jsdelivr.net/gh/ChronoAIProject/nyx-assistant-sdk@v0.4.1/browser/nyx-widget.js"></script>
 ```
 
 要把业务卡片加入导读，可在元素上设置 `data-nyx-guide-target="卡片标题"`。在 `nyx-ready` 中追加业务工具，或使用下列属性补充提示词。设置 `data-voice-screenshot="false"` 可关闭共享入口，`data-voice-tour="false"` 可关闭连续讲解。
 
-`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。`data-voice-name` 指定语音助手的显示和自称名称。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
+`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。临时通话的显示名与读法见[指定助手名称和读法](#指定助手名称和读法)。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
 
 宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。宿主页控制更新频率并可通过 `{summary, lookupTool}` 指定已注册的页面工具。Live 通过提示请求模型静默查询，委派使用 `tool_choice: "auto"`，不保证模型会调用该工具或保持静默。固定使用 Realtime 时，SDK 为这一轮指定该工具并请求仅输出文本。查询成功后，下一轮语音可以使用返回的详情。
 
@@ -231,7 +281,7 @@ npm pack
 接入方也可以安装已经发布的固定版本。
 
 ```sh
-npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.4.0/chronoai-nyx-assistant-sdk-0.4.0.tgz
+npm install https://github.com/ChronoAIProject/nyx-assistant-sdk/releases/download/v0.4.1/chronoai-nyx-assistant-sdk-0.4.1.tgz
 ```
 
 运行端需要 Fetch、Web Streams、Web Crypto 和 AbortSignal.any。应用可以使用自己的聊天界面。
