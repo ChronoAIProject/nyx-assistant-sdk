@@ -72,6 +72,8 @@ export const messages = {
     largeStream: "NyxID 响应超过大小限制。",
     streamEnded: "NyxID 响应流已结束，结果尚未确认。",
     title: "Nyx 助手",
+    assistant: "Nyx",
+    namedMessage: "给 {value} 发消息",
     disconnect: "断开授权",
     close: "收起助手",
     chat: "聊天记录",
@@ -193,6 +195,8 @@ export const messages = {
     streamEnded: "NyxID stream ended without a confirmed result",
 
     title: "Nyx Assistant",
+    assistant: "Nyx",
+    namedMessage: "Message {value}",
     disconnect: "Disconnect",
     close: "Close assistant",
     chat: "Chat history",

@@ -44,7 +44,9 @@ export class NyxAssistantElement extends HTMLElement {
   #instructions(mode: "text" | "voice") {
     const specific = mode === "text" ? this.textInstructions ?? this.dataset.textInstructions :
       this.voiceInstructions ?? this.dataset.voiceInstructions;
-    return [this.#guide && guideInstructions, this.instructions ?? this.dataset.instructions, specific].filter(Boolean).join("\n");
+    const name = mode === "text" && this.assistantName;
+    return [this.#guide && guideInstructions, this.instructions ?? this.dataset.instructions, specific,
+      name && "Use this literal name when identifying yourself: " + JSON.stringify(name)].filter(Boolean).join("\n");
   }
   previousGrant?: () => PreviousGrant | undefined;
   get busy() { return this.#busy; }
@@ -56,7 +58,13 @@ export class NyxAssistantElement extends HTMLElement {
     return z;
   }
 
-  static observedAttributes = ["lang", "data-voice"];
+  static observedAttributes = ["lang", "data-voice", "data-assistant-name", "data-voice-name"];
+  /** This widget's display name. Empty selects the localized default. */
+  get assistantName() { return this.dataset.assistantName?.trim() ?? ""; }
+  set assistantName(name: string) { this.dataset.assistantName = name; }
+  /** Optional pronunciation. Without a display name this only affects temporary calls. */
+  get voiceName() { return this.dataset.voiceName?.trim() ?? ""; }
+  set voiceName(name: string) { this.dataset.voiceName = name; }
   #status?: { key: MessageKey; value?: string; diagnostic?: string };
 
   #locale = resolveLocale();
@@ -64,6 +72,13 @@ export class NyxAssistantElement extends HTMLElement {
   #languageChanged = () => this.#renderLabels();
 
   #text(key: MessageKey, value?: string) {
+    const name = this.assistantName;
+    if (name) {
+      if (key === "title") return name;
+      if (key === "assistant") return this.voiceName || name;
+      if (key === "message") return translate(this.#locale, "namedMessage", this.voiceName || name);
+      if (key === "placeholder") return translate(this.#locale, "namedMessage", name) + "…";
+    }
     return translate(this.#locale, key, value);
   }
   #showStatus(key?: MessageKey, value?: string, diagnostic?: string) {
@@ -95,6 +110,10 @@ export class NyxAssistantElement extends HTMLElement {
     }
     for (const el of this.#root.querySelectorAll<HTMLElement>("[data-aria]")) {
       el.setAttribute("aria-label", this.#text(el.dataset.aria as MessageKey));
+    }
+    for (const el of [this.#el(".launch"), this.#el("#title")]) {
+      if (this.assistantName) el.setAttribute("aria-label", this.#text("assistant"));
+      else el.removeAttribute("aria-label");
     }
     this.#el<HTMLTextAreaElement>("textarea").placeholder = this.#text("placeholder");
     if (this.access) this.#el(".access p").textContent = this.access.services.join(this.#text("separator"));
@@ -370,8 +389,11 @@ export class NyxAssistantElement extends HTMLElement {
         this.#controls();
       }).catch(() => { /* Text remains available when the bound key cannot be verified. */ });
     }
+    const widget = this;
     this.#voice.setConnection(connection, grant?.access.managementUrl, grant ? this.#voiceService : "auto",
-      { host, name: this.dataset.voiceName?.trim(), captureAfter: this.dataset.voiceScreenshotAfter ?? (pageGuide ? "show_scene" : undefined),
+      { host, get name() { return widget.voiceName || widget.assistantName; },
+        get displayName() { return widget.assistantName; },
+        captureAfter: this.dataset.voiceScreenshotAfter ?? (pageGuide ? "show_scene" : undefined),
         guidedTour: this.dataset.voiceTour === undefined ? pageGuide : this.dataset.voiceTour === "true",
         tourBriefings: signal => (this.tourBriefings ?? this.#guide?.briefings)?.(signal) ?? (() => undefined),
         screenshots: this.dataset.voiceScreenshot === undefined ? pageGuide : this.dataset.voiceScreenshot === "true",
@@ -596,8 +618,10 @@ export class NyxAssistantElement extends HTMLElement {
     const follow = isUser || chat.scrollHeight - chat.clientHeight - chat.scrollTop <= 4;
     const message = document.createElement(isUser ? "p" : "div");
     message.className = isUser ? "msg user" : "msg markdown";
-    if (isUser) message.dataset.aria = "you";
-    message.setAttribute("aria-label", isUser ? this.#text("you") : "Nyx");
+    message.setAttribute("role", "group");
+    const speaker = isUser ? "you" : "assistant";
+    message.dataset.aria = speaker;
+    message.setAttribute("aria-label", this.#text(speaker));
     if (isUser) message.textContent = text;
     else {
       try {

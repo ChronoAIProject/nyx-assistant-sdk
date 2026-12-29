@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { officialRelay } from "../src/relay.ts";
 import { JSDOM } from "jsdom";
@@ -16,6 +17,81 @@ function mockMicrophone(t: TestContext) {
   } });
   t.after(() => original ? Object.defineProperty(navigator, "mediaDevices", original) : Reflect.deleteProperty(navigator, "mediaDevices"));
 }
+
+test("the standalone entry forwards per-script names and preserves localized defaults", async () => {
+  const bundle = readFileSync(new URL("../browser/nyx-widget.js", import.meta.url), "utf8");
+  for (const [lang, name, expected] of [
+    ["zh", "", "Nyx 助手"], ["en", "   ", "Nyx Assistant"], ["zh", "Atlas-Ω", "Atlas-Ω"],
+  ]) {
+    const { window } = new JSDOM("", { url: "https://example.test", runScripts: "dangerously" });
+    Object.assign(window, { TextEncoder, TextDecoder, fetch: () => assert.fail("Unexpected network request") });
+    const script = window.document.createElement("script");
+    script.dataset.proxy = "/";
+    script.lang = lang;
+    if (name) script.dataset.assistantName = name;
+    script.dataset.voiceName = "Atlas Omega";
+    script.textContent = bundle;
+    try {
+      window.document.body.append(script);
+      await new Promise(resolve => window.addEventListener("DOMContentLoaded", resolve, { once: true }));
+      const widget = window.document.querySelector("nyx-assistant")!;
+      const launch = widget.shadowRoot!.querySelector("button.launch")!;
+      assert.equal(launch.textContent, expected);
+      assert.equal(launch.getAttribute("aria-label"), name.trim() ? "Atlas Omega" : null);
+    } finally {
+      window.close();
+    }
+  }
+});
+
+test("names stay local, remain plain text, and revert without a new connection", async t => {
+  const a = new NyxAssistantElement(), b = new NyxAssistantElement();
+  a.dataset.proxy = b.dataset.proxy = "/";
+  b.dataset.assistantName = " Atlas-Ω ";
+  b.dataset.voiceName = " Atlas Omega ";
+  document.body.append(a, b);
+  t.after(() => { a.remove(); b.remove(); });
+  const host = b.host;
+  const root = b.shadowRoot!;
+  const launch = root.querySelector<HTMLButtonElement>(".launch")!;
+  const panel = root.querySelector<HTMLElement>(".panel")!;
+  const title = root.getElementById(panel.getAttribute("aria-labelledby")!)!;
+  const input = root.querySelector("textarea")!;
+  launch.click();
+  input.value = "draft";
+  assert.equal(launch.textContent, "Atlas-Ω");
+  assert.equal(launch.getAttribute("aria-label"), "Atlas Omega");
+  assert.equal(title.textContent, "Atlas-Ω");
+  assert.equal(title.getAttribute("aria-label"), "Atlas Omega");
+  assert.equal(input.placeholder, "给 Atlas-Ω 发消息…");
+  assert.equal(input.getAttribute("aria-label"), "给 Atlas Omega 发消息");
+  assert.equal(a.shadowRoot!.querySelector(".launch")!.textContent, "Nyx 助手");
+  a.lang = b.lang = "en";
+  assert.equal(a.shadowRoot!.querySelector(".launch")!.textContent, "Nyx Assistant");
+  assert.equal(new NyxAssistantElement().shadowRoot!.querySelector(".launch")!.textContent, "Nyx 助手");
+  assert.equal(input.placeholder, "Message Atlas-Ω…");
+  root.querySelector<HTMLButtonElement>(".close")!.click();
+  launch.click();
+  assert.equal(title.textContent, "Atlas-Ω");
+  const literal = '<img src="unknown"> $& {value} ' + "Ω".repeat(300);
+  b.assistantName = literal;
+  b.voiceName = " ";
+  assert.equal(title.textContent, literal);
+  assert.equal(title.querySelector("img"), null);
+  assert.equal(input.placeholder, "Message " + literal + "…");
+  assert.equal(input.getAttribute("aria-label"), "Message " + literal);
+  root.querySelector<HTMLButtonElement>(".close")!.click();
+  assert.equal(panel.hidden, true);
+  assert.equal(root.activeElement, launch);
+  b.assistantName = "  ";
+  assert.equal(title.textContent, "Nyx Assistant");
+  assert.equal(launch.hasAttribute("aria-label"), false);
+  assert.equal(title.hasAttribute("aria-label"), false);
+  assert.equal(input.getAttribute("aria-label"), "Message");
+  assert.equal(input.placeholder, "Message Nyx…");
+  assert.equal(input.value, "draft");
+  assert.equal(b.host, host);
+});
 
 test("changing widget language preserves its inputs and localizes a pending authorization failure", async () => {
   const widget = document.createElement("nyx-assistant");
@@ -275,8 +351,13 @@ test("a catalog-only voice grant can refresh the same key and select a newly pub
   }
   const root = document.createElement("div"), toggle = document.createElement("button");
   const voice = new WidgetVoice(root, toggle, document.createElement("div"), key => key, () => {});
+  const owner = new NyxAssistantElement();
+  owner.dataset.proxy = "/";
+  document.body.append(owner);
+  t.after(() => owner.remove());
   const keyUrl = "https://login.example/keys/api-key/key";
-  voice.setConnection(NyxIDConnection.fromAgentKey("https://relay.example", "child"), keyUrl);
+  voice.setConnection(NyxIDConnection.fromAgentKey("https://relay.example", "child"), keyUrl, "auto",
+    { host: owner.host!, name: "Atlas Omega", displayName: "Atlas-Ω", instructions: () => "" });
   toggle.click();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(root.querySelector(".voice-status")!.textContent, "voiceNeedsBinding");
@@ -303,6 +384,10 @@ test("refresh restores only a verified scoped draft and panel, keeping voice idl
   Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
   t.after(() => { dom.window.sessionStorage.clear(); Reflect.deleteProperty(globalThis, "sessionStorage"); });
   const connection = NyxIDConnection.fromAgentKey("https://relay.test", "scoped-child");
+  const request = t.mock.method(connection, "request", async () => Response.json({
+    id: "first", conversation: { id: "thread" }, status: "completed",
+    output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Nyx history" }] }],
+  }));
   let child = "original";
   let gate = Promise.resolve();
   t.mock.method(BrowserAuthorization.prototype, "restore", async () => {
@@ -320,6 +405,13 @@ test("refresh restores only a verified scoped draft and panel, keeping voice idl
   const first = mount("workspace");
   await first.ready;
   first.view.querySelector<HTMLButtonElement>(".launch")!.click();
+  first.widget.assistantName = "Atlas-Ω";
+  await first.widget.sendMessage("Who are you?");
+  assert.equal(request.mock.calls[0].arguments[0], "llm-nyx");
+  const body = JSON.parse(String(request.mock.calls[0].arguments[2]?.body));
+  assert.equal(body.model, "nyxagent/chat");
+  assert.match(body.instructions, /Atlas-Ω/);
+  assert.equal(first.view.querySelector(".markdown")!.getAttribute("aria-label"), "Atlas-Ω");
   first.input.value = "my unsent text";
   first.input.dispatchEvent(new Event("input"));
   first.widget.remove();
@@ -327,11 +419,23 @@ test("refresh restores only a verified scoped draft and panel, keeping voice idl
   const verify = Promise.withResolvers<void>();
   gate = verify.promise;
   const restored = mount("workspace");
+  restored.widget.assistantName = "Atlas-Ω";
+  restored.widget.voiceName = "Atlas Omega";
   assert.equal(restored.input.value, "");
   assert.equal(restored.panel.hidden, true);
   verify.resolve();
   await restored.ready;
   assert.equal(restored.input.value, "my unsent text");
+  assert.equal(restored.view.querySelector(".title-label")!.textContent, "Atlas-Ω");
+  const answer = restored.view.querySelector(".markdown")!;
+  assert.equal(answer.getAttribute("aria-label"), "Atlas Omega");
+  assert.equal(answer.getAttribute("role"), "group");
+  assert.equal(restored.view.querySelector(".user")!.getAttribute("aria-label"), "你");
+  restored.widget.lang = "en";
+  restored.widget.assistantName = "";
+  assert.equal(restored.view.querySelector(".user")!.getAttribute("aria-label"), "You");
+  assert.equal(answer.getAttribute("aria-label"), "Nyx");
+  assert.equal(answer.textContent.trim(), "Nyx history");
   assert.equal(restored.panel.hidden, false);
   assert.equal(restored.view.querySelector(".launch")!.getAttribute("aria-expanded"), "true");
   assert.equal(restored.view.querySelector<HTMLElement>(".voice")!.hidden, true);
@@ -431,6 +535,8 @@ test("the widget recovers from missing input, switches camera and composite vide
   t.after(() => dom.window.localStorage.clear());
   const { widget, view, preference, phone, input } = await mount();
   widget.lang = "en";
+  widget.assistantName = "Atlas-Ω";
+  widget.voiceName = "Atlas Omega";
   const host = widget.host;
   view.querySelector<HTMLButtonElement>(".launch")!.click();
   assert.equal(capture.mock.callCount(), 0);
@@ -489,6 +595,9 @@ test("the widget recovers from missing input, switches camera and composite vide
   assert.equal(view.querySelector(".voice-status")!.textContent, "通话中");
   assert.equal(addTrack.mock.calls[0]?.arguments[0], track);
   assert.equal(requestCall.mock.callCount(), 1);
+  assert.equal(view.querySelector(".voice-name")!.textContent, "Atlas-Ω");
+  const offer = JSON.parse(String(requestCall.mock.calls[0].arguments[2]?.body));
+  assert.match(offer.session.instructions, /Atlas Omega/);
   assert.equal(cameraTrack.stop.mock.callCount(), 0);
   const camera = () => view.querySelector<HTMLButtonElement>(".voice-camera")!;
   const preview = view.querySelector<HTMLVideoElement>(".voice-preview")!;
@@ -666,6 +775,13 @@ test("a semantic page opts into text and voice guidance with one attribute", asy
   document.body.append(widget);
   t.after(() => { widget.remove(); article.remove(); });
   const app = setup.mock.calls.at(-1)!.arguments[3]!;
+  widget.assistantName = "Atlas-Ω";
+  assert.equal(app.name, "Atlas-Ω");
+  widget.voiceName = "Atlas Omega";
+  assert.equal(app.name, "Atlas Omega");
+  widget.assistantName = "";
+  assert.equal(app.name, "Atlas Omega");
+  assert.equal(widget.shadowRoot!.querySelector(".launch")!.textContent, "Nyx 助手");
   assert.equal(app.guidedTour, true);
   assert.equal(app.screenshots, true);
   assert.equal(app.captureAfter, "show_scene");
