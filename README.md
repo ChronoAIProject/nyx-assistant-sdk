@@ -39,6 +39,33 @@ SDK 官网的「免登录试用」可直接读取或切换演示工单的筛选�
 
 `data-services` 用逗号分隔此应用的基础服务，默认是 `llm-nyx,chrono-llm-public`。设置为 `@key` 时，挂件使用用户在 NyxID 授权页选择的 Agent Key 原有服务授权，适合同时接入 Bot Voice 等具体连接。`data-key-source="new"` 在 NyxID 授权页预填创建专用 Key，默认申请应用专用 Key，指定 `data-key-source="existing"` 可预选已有 Key。批准后的实际权限由挂件按此服务列表核验。未完成的申请保存在当前标签页，刷新后点连接可以继续原申请。自有 UI 可从 `@chronoai/nyx-assistant-sdk/agent-key` 导入 `BrowserAuthorization`，传入 NyxID 的 `base`、登录页 `verificationOrigin`、`services` 和 `clientLabel`；`connect(signal, showLink)` 提供授权链接，`restore(signal)` 恢复并核验已存凭据。返回的 `connection` 可直接创建聊天适配器，`access.services` 和 `access.managementUrl` 分别是已核验的服务列表和当前 Key 的管理地址。
 
+### 指定助手名称和读法
+
+这项接口在当前开发版提供。使用上方的 v0.4.0 脚本时，文字挂件仍显示默认名称。以下两种方式任选其一。
+
+自托管当前构建的 `browser/nyx-widget.js` 时，在脚本上配置名称。脚本挂载时将配置复制到元素一次。
+
+```html
+<script defer src="/nyx-widget.js" data-proxy="/"
+  data-assistant-name="Atlas-Ω" data-voice-name="Atlas Omega"></script>
+```
+
+模块方式在注册后为每个实例单独设置，等效于在 `<nyx-assistant>` 上写这两个属性。
+
+```js
+import { NyxAssistantElement } from "@chronoai/nyx-assistant-sdk/widget";
+customElements.define("nyx-assistant", NyxAssistantElement);
+const widget = new NyxAssistantElement();
+widget.dataset.proxy = "/";
+widget.assistantName = "Atlas-Ω";
+widget.voiceName = "Atlas Omega";
+document.body.append(widget);
+```
+
+入口和面板标题显示 Atlas-Ω。中文输入提示为「给 Atlas-Ω 发消息…」，英文为「Message Atlas-Ω…」。读屏时入口、对话框、输入框和助手消息使用 Atlas Omega。临时通话显示 Atlas-Ω，模型收到的自称读法为 Atlas Omega。未提供读法时沿用显示名。两个值都去掉首尾空白，仅空白等同未设置。
+
+运行时修改元素会立即更新文字界面和读屏标签，保留现有草稿和消息正文。文字模型从下一次请求、临时语音从下一次拨号起收到新的自称提示。名称会随提示发送，请使用可公开的名称。清空 `assistantName` 即恢复「Nyx 助手」或「Nyx Assistant」，此时单独的 `voiceName` 只用于临时通话。两个名称均不改变持久 Bot、NyxID、服务路由、设备权限或会话归属。
+
 ### 挂件语音通话
 
 授权的 Key 包含可用的 OpenAI 连接时，空输入框右侧会显示「语音通话」。点一下并允许麦克风即可开始与临时语音助手通话。SDK 通过用户授权的 OpenAI API 连接建立 WebRTC 会话，支持双向音频、字幕、静音和挂断。每次拨号建立新的语音会话，文字聊天继续使用自己的 `llm-nyx` 会话。连接多把 OpenAI Key 时可在通话设置里选择连接。
@@ -129,7 +156,7 @@ stopButton.onclick = () => void stop().catch(showError);
 
 要把业务卡片加入导读，可在元素上设置 `data-nyx-guide-target="卡片标题"`。在 `nyx-ready` 中追加业务工具，或使用下列属性补充提示词。设置 `data-voice-screenshot="false"` 可关闭共享入口，`data-voice-tour="false"` 可关闭连续讲解。
 
-`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。`data-voice-name` 指定语音助手的显示和自称名称。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
+`data-instructions` 是共用提示词。文字请求会追加 `data-text-instructions`，临时语音拨号时会追加 `data-voice-instructions`。临时通话的显示名与读法见[指定助手名称和读法](#指定助手名称和读法)。`data-voice-tour="true"` 让讲解员在接通时问候并等待，访客要求开始时由模型调用 `_tour_playback` 开启连续讲解。设置 `data-voice-screenshot="true"` 可在支持 Capture Handle 的桌面浏览器中共享本页。通话中点击「共享本页画面」并选择当前标签页后，模型能按需调用 `_page_screenshot` 查看压缩 JPEG。`data-voice-screenshot-after` 指定成功后附送画面的页面工具名。挂断或停止共享会释放捕获。模型选择见上方兼容表。这些属性可以写在自动挂载的脚本或 `<nyx-assistant>` 上。JavaScript 属性分别为 `instructions`、`textInstructions`、`voiceInstructions`。更新后在下一条文字请求或下次临时通话生效。
 
 宿主页可设置 `widget.tourBriefings = signal => readBriefing`。每次开始或恢复导览时建立一次收集，到暂停或挂断时 signal 中止。SDK 仅在播放结束、即将自然续讲时调用同步函数 `readBriefing()`。返回 undefined 即正常续讲；返回的短摘要最多取 384 个字符，只作为这一轮的数据。宿主页控制更新频率并可通过 `{summary, lookupTool}` 指定已注册的页面工具。Live 通过提示请求模型静默查询，委派使用 `tool_choice: "auto"`，不保证模型会调用该工具或保持静默。固定使用 Realtime 时，SDK 为这一轮指定该工具并请求仅输出文本。查询成功后，下一轮语音可以使用返回的详情。
 

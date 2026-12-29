@@ -10,6 +10,7 @@ export interface VoiceApplication {
   screenshots?: boolean;
   captureAfter?: string;
   name?: string;
+  displayName?: string;
   guidedTour?: boolean;
   tourBriefings?: TourBriefings;
   model?(): string | undefined;
@@ -54,7 +55,7 @@ export class RealtimeTools {
       setTourActive && pageTools.has("read_view") && pageTools.has("show_scene") &&
         "Use read_view to select a real target. Give a short spoken cue and call show_scene in the same response. Explain the passage after the move succeeds, then connect it to the next stop.",
       screenshot && "Describe appearances only after inspecting a shared frame. When sharing is off, use the page context and tools.",
-      instructions, app.name && "Your spoken name is " + app.name + ".",
+      instructions, app.name && "Your spoken name is " + JSON.stringify(app.name) + ".",
     ].filter(Boolean).join("\n");
     const descriptors: ToolDescription[] = [...this.#page.tools, {
       name: "_page_context", description: "Read the current application context.", inputSchema: z.toJSONSchema(empty),
